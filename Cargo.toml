@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/ctx-clean-core", "crates/ctx-clean"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/forddyce/ai-context-hygene-tool"
+keywords = ["ai", "context", "tokens", "cli", "llm"]
+categories = ["command-line-utilities", "development-tools"]
+
+[workspace.dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }

@@ -1,0 +1,11 @@
+[package]
+name = "ctx-clean-core"
+description = "Analysis engine for ctx-clean: AI context-hygiene and slop analyzer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]

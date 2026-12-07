@@ -1,0 +1,104 @@
+> This is an independent open-source project and is not affiliated with, endorsed by, sponsored by, or maintained by Anthropic or other AI companies. Any AI agents are referenced only to describe the tools this project supports.
+>
+> This project has **no affiliated cryptocurrency, token, or paid sponsorship program**. Anything claiming otherwise is unauthorized and should be treated as a scam. The only way to support the project is by contributing on GitHub.
+
+# ctx-clean
+
+**Find AI slop in your repo: token-heavy noise, stale docs, and context drift.**
+
+> **Status: early development (pre-alpha).** The project skeleton exists; analysis features are being built phase by phase. Commands below marked *(planned)* don't exist yet.
+
+## Why
+
+AI-assisted development (Cursor, Claude Code, Codex, Aider, …) leaves sprawl behind: orphaned scripts, outdated plans and specs, scratch files, backups, and instruction files that no longer match the code.
+
+Disk cleaners measure **bytes**. `ctx-clean` measures **tokens**. A 20 KB outdated spec won't show up in a disk cleaner, but it costs an agent thousands of tokens every time it's read and can steer it toward outdated patterns.
+
+Core principles:
+
+- **Tokens, not bytes.** Especially *always-loaded* tokens: agent instruction files like `CLAUDE.md` and `AGENTS.md` are paid on every turn.
+- **Deterministic and local.** No LLM calls, no network, no data leaves your machine.
+- **Transparent receipts.** Every finding explains exactly why it was flagged.
+- **Reversible.** Ignore, archive, or move to trash. Never hard-delete.
+
+## Install
+
+Prebuilt binaries for Linux, macOS, and Windows will be published on [GitHub Releases](https://github.com/forddyce/ai-context-hygene-tool/releases) with shell and PowerShell installers *(planned, first release pending)*.
+
+With a Rust toolchain installed, you will also be able to run `cargo install ctx-clean` *(planned)*.
+
+## Build and run from source
+
+### Prerequisites
+
+- [Rust](https://rustup.rs/) (stable)
+- [Node.js](https://nodejs.org/) and npm (only needed to build the web UI)
+
+### Steps
+
+```sh
+git clone https://github.com/forddyce/ai-context-hygene-tool.git
+cd ai-context-hygene-tool
+
+# 1. Build the web UI (output goes to crates/ctx-clean/web-dist)
+cd web
+npm ci
+npm run build
+cd ..
+
+# 2. Build and run the CLI
+cargo build --release
+./target/release/ctx-clean --version
+
+# Or run without a release build
+cargo run -p ctx-clean -- --help
+```
+
+### Run the checks
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+
+cd web && npm run check
+```
+
+## Usage *(planned)*
+
+```text
+ctx-clean scan            # token report: total, always-loaded, top files, by kind
+ctx-clean check           # findings (noise / drift / deps) with scoring receipts
+ctx-clean check --json    # machine-readable output for CI
+ctx-clean ui              # local web UI in your browser
+ctx-clean tui             # terminal UI
+ctx-clean ignore|archive|trash <paths...> [--dry-run]
+ctx-clean restore
+```
+
+## Why this tech stack
+
+- **Rust, single binary.** Anyone can download one file and run it in their repo; no Node, Python, or other runtime needed. Rust is also fast enough to scan large monorepos interactively.
+- **The `ignore` crate** (from ripgrep) walks the repo in parallel and respects `.gitignore` exactly the way developers expect.
+- **Library + binary workspace.** All analysis lives in `ctx-clean-core`; the CLI, web UI, and TUI only render the same versioned JSON report, so they can't disagree.
+- **Local web UI embedded in the binary (Svelte 5 + Vite).** A browser gives the best bird's-eye view (e.g. a token treemap). The built UI is embedded in the binary, so it's still a single download. Svelte was chosen for its small bundle size.
+- **A terminal UI as well (ratatui),** for SSH and headless machines where a browser isn't available.
+- **Local-only server with real safeguards.** Because the UI can move files, the server binds to `127.0.0.1` only, requires a random per-session token, and checks `Host`/`Origin` headers.
+- **Per-agent ignore writers.** There is no universal "AI ignore" file. Cursor, Aider, JetBrains AI, and Gemini CLI use their own ignore files, and Claude Code has **no** `.claudeignore`: it uses `permissions.deny` `Read(...)` rules in `.claude/settings.json`. `ctx-clean` writes the right format for each agent it detects (for Claude, it asks and defaults to the personal `.claude/settings.local.json`).
+- **Deterministic scoring with conservative weights.** No single signal can mark a file "Safe to Clean"; it always takes at least two independent signals. Every rule has a stable ID shown in the receipt.
+- **Manual rescan.** No file watcher: simpler and predictable. The UI rescans after each action.
+- **Dual MIT / Apache-2.0 license,** the Rust ecosystem convention.
+
+## Limitations
+
+- Agent ignore files and deny rules are **context-hygiene tools, not security boundaries**: agents can still read files through shell commands.
+- Heuristics can misfire. That's why findings are split into **Safe to Clean** (multiple signals) and **Review First**, and every action is reversible.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT License ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.

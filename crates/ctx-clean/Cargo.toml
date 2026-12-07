@@ -1,0 +1,18 @@
+[package]
+name = "ctx-clean"
+description = "Find AI slop in your repo: token-heavy noise, stale docs, and context drift"
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "ctx-clean"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
