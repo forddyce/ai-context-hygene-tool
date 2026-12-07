@@ -102,6 +102,38 @@ fn check_fail_on_sets_exit_code() {
 }
 
 #[test]
+fn check_reports_drift() {
+    let dir = sample_dir();
+    fs::write(
+        dir.path().join("AGENTS.md"),
+        "Start at `src/missing.py` and run `make test`.\n",
+    )
+    .unwrap();
+    let run = |extra: &[&str]| {
+        ctx_clean()
+            .arg("check")
+            .args(extra)
+            .arg(dir.path())
+            .output()
+            .unwrap()
+    };
+    let out = run(&[]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("Context drift  2 findings"), "{stdout}");
+    assert!(
+        stdout.contains("AGENTS.md:1  Path does not exist: src/missing.py"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("`make test`: no Makefile found"),
+        "{stdout}"
+    );
+    assert_eq!(run(&["--fail-on", "drift"]).status.code(), Some(1));
+    assert_eq!(run(&["--fail-on", "safe"]).status.code(), Some(0));
+}
+
+#[test]
 fn scan_missing_path_fails() {
     let out = ctx_clean()
         .args(["scan", "/definitely/not/here"])

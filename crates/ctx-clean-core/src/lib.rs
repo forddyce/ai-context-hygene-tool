@@ -4,6 +4,7 @@
 //! the serializable report this crate produces.
 
 pub mod classify;
+mod drift;
 pub mod fmt;
 pub mod git;
 pub mod model;
@@ -11,7 +12,7 @@ mod noise;
 pub mod rules;
 pub mod scan;
 
-pub use model::{FileKind, FileRecord, Report, Tier};
+pub use model::{DriftFinding, FileKind, FileRecord, Report, Tier};
 pub use scan::{ScanOptions, scan};
 
 /// Version of the engine crate.

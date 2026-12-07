@@ -197,6 +197,12 @@ pub fn check_summary(out: &mut impl Write, r: &Report) -> io::Result<()> {
         plural(t.review_files, "file"),
         approx(t.review_tokens)
     )?;
+    writeln!(
+        out,
+        "  {:<15}{}",
+        "Context drift",
+        plural(r.drift.len() as u64, "finding")
+    )?;
     if r.git.is_none() {
         writeln!(
             out,
@@ -220,7 +226,20 @@ pub fn check_summary(out: &mut impl Write, r: &Report) -> io::Result<()> {
             receipt(out, f)?;
         }
     }
-    if t.safe_files + t.review_files == 0 {
+    if !r.drift.is_empty() {
+        writeln!(out)?;
+        writeln!(out, "CONTEXT DRIFT")?;
+        writeln!(out)?;
+        for d in &r.drift {
+            let location = match d.line {
+                Some(line) => format!("{}:{line}", d.path),
+                None => d.path.clone(),
+            };
+            writeln!(out, "{location}  {}", d.message)?;
+            writeln!(out, "  └─ {}", d.rule)?;
+        }
+    }
+    if t.safe_files + t.review_files == 0 && r.drift.is_empty() {
         writeln!(out)?;
         writeln!(out, "No files flagged.")?;
     }

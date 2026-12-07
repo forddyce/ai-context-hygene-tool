@@ -13,7 +13,7 @@ use ignore::{WalkBuilder, WalkState};
 use crate::classify::{classify, is_always_loaded};
 use crate::git::GitInfo;
 use crate::model::{FileKind, FileRecord, KindSummary, Report, Tier, TierSummary, Totals};
-use crate::noise;
+use crate::{drift, noise};
 
 /// Bytes inspected for a NUL byte to decide whether a file is binary.
 const BINARY_SNIFF_BYTES: usize = 8 * 1024;
@@ -75,22 +75,29 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
             Entry::Binary => totals.skipped_binary += 1,
             Entry::Unreadable => totals.skipped_unreadable += 1,
             Entry::File(mut s) => {
-                let rec = &mut s.record;
-                rec.git = git.as_ref().map(|g| g.file(&rec.path));
-                totals.files += 1;
-                totals.bytes += rec.bytes;
-                totals.tokens += rec.tokens;
-                if rec.always_loaded {
-                    totals.always_loaded_tokens += rec.tokens;
-                }
+                s.record.git = git.as_ref().map(|g| g.file(&s.record.path));
                 scanned.push(*s);
             }
         }
     }
     scanned.sort_by(|a, b| a.record.path.cmp(&b.record.path));
 
+    // Files pulled in via CLAUDE.md `@imports` are always-loaded too, so resolve them
+    // before computing totals.
+    drift::resolve_claude_imports(&mut scanned);
+    for s in &scanned {
+        let rec = &s.record;
+        totals.files += 1;
+        totals.bytes += rec.bytes;
+        totals.tokens += rec.tokens;
+        if rec.always_loaded {
+            totals.always_loaded_tokens += rec.tokens;
+        }
+    }
+
     let git_summary = git.and_then(|g| g.summary);
     noise::score(&mut scanned, git_summary.as_ref(), now);
+    let drift = drift::check(&scanned, &root, totals.always_loaded_tokens);
     let files: Vec<FileRecord> = scanned.into_iter().map(|s| s.record).collect();
 
     Ok(Report {
@@ -104,6 +111,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
         tiers: summarize_tiers(&files),
         by_kind: summarize_kinds(&files),
         files,
+        drift,
     })
 }
 

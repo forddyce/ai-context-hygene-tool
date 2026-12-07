@@ -6,7 +6,7 @@
 
 **Find AI slop in your repo: token-heavy noise, stale docs, and context drift.**
 
-> **Status: early development (pre-alpha).** `ctx-clean scan` (token report) and `ctx-clean check` (noise scoring with receipts) work; drift checks, cleanup actions, and the web UI are being built phase by phase. Commands marked *planned* don't exist yet.
+> **Status: early development (pre-alpha).** `ctx-clean scan` (token report) and `ctx-clean check` (noise scoring with receipts, plus context drift) work; cleanup actions and the web UI are being built phase by phase. Commands marked *planned* don't exist yet.
 
 ## Why
 
@@ -111,7 +111,7 @@ Scores every file for noise and prints the flagged ones with a **scoring receipt
 |---|---|
 | `--include-ignored` | Also scan files excluded by `.gitignore` |
 | `--json` | Print the full report as JSON (every file's score, tier, and receipt) |
-| `--fail-on safe\|review` | Exit with code 1 if any file reaches that tier (for CI) |
+| `--fail-on safe\|review\|drift` | Exit with code 1 if any file reaches that tier, or (`drift`) if there are drift findings. Can be repeated. |
 
 Example:
 
@@ -146,6 +146,28 @@ Files are grouped into tiers by score (0–100):
 | `value.recently_modified` | −20 | Changed in the last 14 days or last 10 commits |
 
 Only the strongest rule per category counts. Some files are **never flagged**: agent instruction files, manifests and lockfiles, `.env*`, README/LICENSE/CHANGELOG, CI and migrations, `.github/`/`.claude/`/`.cursor/` folders, and build output.
+
+#### Context drift
+
+`check` also reports instruction files that no longer match the repo. These findings are advisory and point at the exact line:
+
+```text
+CLAUDE.md:2  Path does not exist: src/api/legacy.ts
+  └─ drift.dead_path
+CLAUDE.md:6  `npm run test:e2e`: no package.json defines a "test:e2e" script
+  └─ drift.stale_command
+```
+
+| Rule | What it catches |
+|---|---|
+| `drift.dead_path` | A path in an instruction file (inline code or a markdown link) that doesn't exist. Gitignored paths like `dist/` or `.env` are skipped. |
+| `drift.dead_import` | A `CLAUDE.md` `@import` pointing at a missing file |
+| `drift.stale_command` | `npm/pnpm/yarn/bun run <script>`, `make <target>`, or `just <recipe>` in an instruction file or README that isn't defined anywhere |
+| `drift.stale_stack` | A tool named in an instruction file (Jest, Prisma, pytest, Tokio, ...) that no manifest declares |
+| `drift.duplicate_instructions` | Two instruction files (e.g. `CLAUDE.md` and `AGENTS.md`) repeating the same lines, which drift apart over time. Tip: make `CLAUDE.md` just `@AGENTS.md`. |
+| `drift.always_loaded_budget` | Always-loaded instructions over ~5,000 tokens |
+
+Files imported from `CLAUDE.md` with `@path` count as always-loaded too.
 
 ### Planned commands
 

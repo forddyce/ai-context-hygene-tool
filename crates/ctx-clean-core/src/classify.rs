@@ -111,6 +111,18 @@ const CONFIG_NAMES: &[&str] = &[
 
 const DATA_EXTS: &[&str] = &["csv", "tsv", "log", "sql", "ndjson", "jsonl"];
 
+/// Whether `ext` (lowercase, without the dot) is a file extension this tool recognizes.
+pub fn is_known_extension(ext: &str) -> bool {
+    CODE_EXTS.contains(&ext)
+        || DOC_EXTS.contains(&ext)
+        || CONFIG_EXTS.contains(&ext)
+        || DATA_EXTS.contains(&ext)
+        || matches!(
+            ext,
+            "lock" | "mdc" | "ipynb" | "proto" | "graphql" | "prisma" | "tf"
+        )
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }

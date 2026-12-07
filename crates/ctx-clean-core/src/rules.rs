@@ -78,6 +78,20 @@ pub const BULK_MIN_TOKENS: u64 = 5_000;
 /// Smaller identical files (empty `__init__.py`, shared tiny configs) are not worth flagging.
 pub const DUPLICATE_MIN_TOKENS: u64 = 100;
 
+// Context drift (advisory findings, no score).
+pub const DRIFT_DEAD_PATH: &str = "drift.dead_path";
+pub const DRIFT_DEAD_IMPORT: &str = "drift.dead_import";
+pub const DRIFT_STALE_COMMAND: &str = "drift.stale_command";
+pub const DRIFT_STALE_STACK: &str = "drift.stale_stack";
+pub const DRIFT_DUPLICATE_INSTRUCTIONS: &str = "drift.duplicate_instructions";
+pub const DRIFT_ALWAYS_LOADED_BUDGET: &str = "drift.always_loaded_budget";
+/// Always-loaded instruction tokens above this are reported.
+pub const ALWAYS_LOADED_BUDGET: u64 = 5_000;
+/// Two instruction files sharing at least this many substantial lines are reported.
+pub const DUPLICATE_INSTRUCTION_MIN_LINES: usize = 3;
+/// Claude Code follows `@imports` up to this many hops.
+pub const MAX_IMPORT_DEPTH: usize = 5;
+
 /// Folders where an untracked file counts as "in the root or docs" (stronger signal).
 pub const DOC_DIRS: &[&str] = &["docs", "doc", "notes"];
 

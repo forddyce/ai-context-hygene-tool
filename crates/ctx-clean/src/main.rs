@@ -34,6 +34,8 @@ enum FailOn {
     Safe,
     /// Fail if any file is "Safe to clean" or "Review first".
     Review,
+    /// Fail if there are any context drift findings.
+    Drift,
 }
 
 #[derive(Subcommand)]
@@ -50,9 +52,9 @@ enum Command {
     Check {
         #[command(flatten)]
         args: ScanArgs,
-        /// Exit with code 1 if any file reaches this tier (for CI).
+        /// Exit with code 1 if this condition is met (for CI). Can be repeated.
         #[arg(long, value_enum)]
-        fail_on: Option<FailOn>,
+        fail_on: Vec<FailOn>,
     },
 }
 
@@ -106,11 +108,12 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             } else {
                 render::check_summary(&mut out, &report)?;
             }
-            let threshold = fail_on.map(|f| match f {
-                FailOn::Safe => Tier::Safe,
-                FailOn::Review => Tier::Review,
+            let failed = fail_on.iter().any(|f| match f {
+                FailOn::Safe => !report.findings(Tier::Safe).is_empty(),
+                FailOn::Review => !report.findings(Tier::Review).is_empty(),
+                FailOn::Drift => !report.drift.is_empty(),
             });
-            if threshold.is_some_and(|t| !report.findings(t).is_empty()) {
+            if failed {
                 return Ok(ExitCode::from(1));
             }
         }

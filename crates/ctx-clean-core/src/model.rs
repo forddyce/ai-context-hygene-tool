@@ -124,6 +124,17 @@ pub struct Totals {
     pub skipped_unreadable: u64,
 }
 
+/// An advisory finding about instruction files or docs that no longer match the repo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DriftFinding {
+    pub rule: String,
+    /// File the finding is about (relative to the scan root).
+    pub path: String,
+    /// 1-based line number, when the finding points at a specific line.
+    pub line: Option<usize>,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct TierSummary {
     pub safe_files: u64,
@@ -154,6 +165,8 @@ pub struct Report {
     pub by_kind: Vec<KindSummary>,
     /// All scanned text files, sorted by path.
     pub files: Vec<FileRecord>,
+    /// Context drift findings, sorted by path and line.
+    pub drift: Vec<DriftFinding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
