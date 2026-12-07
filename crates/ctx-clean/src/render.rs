@@ -1,0 +1,184 @@
+//! Plain-text rendering of reports for the terminal.
+
+use std::io::{self, Write};
+
+use ctx_clean_core::Report;
+
+/// `1234567` -> `"1,234,567"`.
+pub fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub fn human_bytes(n: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = n as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{n} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+fn ago(now: i64, then: i64) -> String {
+    let days = (now - then).max(0) / 86_400;
+    match days {
+        0 => "today".to_string(),
+        1 => "1 day ago".to_string(),
+        d => format!("{d} days ago"),
+    }
+}
+
+fn percent(part: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        part as f64 * 100.0 / total as f64
+    }
+}
+
+fn plural(n: u64, word: &str) -> String {
+    format!("{} {word}{}", thousands(n), if n == 1 { "" } else { "s" })
+}
+
+fn approx(n: u64) -> String {
+    format!("~{}", thousands(n))
+}
+
+pub fn scan_summary(out: &mut impl Write, r: &Report, top: usize) -> io::Result<()> {
+    let t = &r.totals;
+    writeln!(out, "ctx-clean scan · {}", r.root)?;
+    writeln!(out)?;
+    writeln!(
+        out,
+        "  {:<15}{:<14}{} tokens  ({})",
+        "Total",
+        plural(t.files, "file"),
+        approx(t.tokens),
+        human_bytes(t.bytes)
+    )?;
+
+    let always: Vec<_> = r.files.iter().filter(|f| f.always_loaded).collect();
+    writeln!(
+        out,
+        "  {:<15}{:<14}{} tokens  (paid on every agent session)",
+        "Always-loaded",
+        plural(always.len() as u64, "file"),
+        approx(t.always_loaded_tokens)
+    )?;
+
+    match &r.git {
+        Some(g) => {
+            let untracked = r
+                .files
+                .iter()
+                .filter(|f| f.git.as_ref().is_some_and(|g| !g.tracked))
+                .count() as u64;
+            let last = g
+                .head_commit_time
+                .map(|h| format!(", last {}", ago(r.generated_at, h)))
+                .unwrap_or_default();
+            let truncated = if g.history_truncated {
+                " (history truncated)"
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "  {:<15}{}{last}{truncated} · {} untracked",
+                "Git",
+                plural(g.total_commits as u64, "commit"),
+                plural(untracked, "file"),
+            )?;
+        }
+        None => writeln!(out, "  {:<15}not a git repository", "Git")?,
+    }
+    if t.skipped_binary + t.skipped_unreadable > 0 {
+        writeln!(
+            out,
+            "  {:<15}{} binary, {} unreadable",
+            "Skipped",
+            thousands(t.skipped_binary),
+            thousands(t.skipped_unreadable)
+        )?;
+    }
+
+    if r.files.is_empty() {
+        return Ok(());
+    }
+
+    writeln!(out)?;
+    writeln!(out, "By kind")?;
+    for k in &r.by_kind {
+        writeln!(
+            out,
+            "  {:<20}{:>12}  {:>12} tokens  {:>5.1}%",
+            k.kind.label(),
+            plural(k.files, "file"),
+            approx(k.tokens),
+            percent(k.tokens, t.tokens)
+        )?;
+    }
+
+    writeln!(out)?;
+    writeln!(out, "Top directories")?;
+    for d in r.top_level_dirs().iter().take(top) {
+        writeln!(
+            out,
+            "  {:<20}{:>12}  {:>12} tokens  {:>5.1}%",
+            d.path,
+            plural(d.files, "file"),
+            approx(d.tokens),
+            percent(d.tokens, t.tokens)
+        )?;
+    }
+
+    writeln!(out)?;
+    writeln!(out, "Top {top} files by tokens")?;
+    for f in r.top_files(top) {
+        writeln!(
+            out,
+            "  {:>12}  {:<20}{}",
+            approx(f.tokens),
+            f.kind.label(),
+            f.path
+        )?;
+    }
+
+    if !always.is_empty() {
+        writeln!(out)?;
+        writeln!(out, "Always-loaded files")?;
+        for f in always {
+            writeln!(out, "  {:>12}  {}", approx(f.tokens), f.path)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_numbers() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1000), "1,000");
+        assert_eq!(thousands(1234567), "1,234,567");
+        assert_eq!(human_bytes(512), "512 B");
+        assert_eq!(human_bytes(1536), "1.5 KB");
+        assert_eq!(ago(10 * 86_400, 0), "10 days ago");
+    }
+}

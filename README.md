@@ -6,7 +6,7 @@
 
 **Find AI slop in your repo: token-heavy noise, stale docs, and context drift.**
 
-> **Status: early development (pre-alpha).** The project skeleton exists; analysis features are being built phase by phase. Commands below marked *(planned)* don't exist yet.
+> **Status: early development (pre-alpha).** `ctx-clean scan` (token report) works; scoring, drift checks, cleanup actions, and the web UI are being built phase by phase. Commands marked *planned* don't exist yet.
 
 ## Why
 
@@ -46,13 +46,15 @@ npm ci
 npm run build
 cd ..
 
-# 2. Build and run the CLI
+# 2. Build the CLI and scan a repo
 cargo build --release
-./target/release/ctx-clean --version
+./target/release/ctx-clean scan /path/to/your/repo
 
 # Or run without a release build
-cargo run -p ctx-clean -- --help
+cargo run -p ctx-clean -- scan /path/to/your/repo
 ```
+
+`git` is optional: without it (or outside a git repo) the scan still works, just without git metadata.
 
 ### Run the checks
 
@@ -64,10 +66,46 @@ cargo test
 cd web && npm run check
 ```
 
-## Usage *(planned)*
+## Usage
+
+### `ctx-clean scan [PATH]`
+
+Token report for a directory (default: current directory).
+
+| Option | Description |
+|---|---|
+| `--include-ignored` | Also scan files excluded by `.gitignore` (build output, caches, ...) |
+| `--json` | Print the full report as JSON (all files, kinds, git metadata) |
+| `--top N` | Number of top files and directories to list (default 10) |
+
+Example (shortened):
 
 ```text
-ctx-clean scan            # token report: total, always-loaded, top files, by kind
+ctx-clean scan · /home/me/projects/stock
+
+  Total          115 files     ~3,058,993 tokens  (11.7 MB)
+  Always-loaded  1 file        ~466 tokens  (paid on every agent session)
+  Git            not a git repository
+  Skipped        240 binary, 0 unreadable
+
+By kind
+  data                    71 files    ~3,006,931 tokens   98.3%
+  code                    19 files       ~27,506 tokens    0.9%
+  docs                    16 files       ~17,436 tokens    0.6%
+
+Top 10 files by tokens
+      ~214,697  data                data/backtests/20261021_151401/technical_3d_trades.csv
+      ...
+
+Always-loaded files
+          ~466  AGENTS.md
+```
+
+Tokens are estimated as `characters / 4`. *Always-loaded* files are agent instruction files loaded at the start of every session: root `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, and Cursor/Windsurf rules marked always-apply.
+
+### Planned commands
+
+```text
 ctx-clean check           # findings (noise / drift / deps) with scoring receipts
 ctx-clean check --json    # machine-readable output for CI
 ctx-clean ui              # local web UI in your browser
@@ -80,6 +118,7 @@ ctx-clean restore
 
 - **Rust, single binary.** Anyone can download one file and run it in their repo; no Node, Python, or other runtime needed. Rust is also fast enough to scan large monorepos interactively.
 - **The `ignore` crate** (from ripgrep) walks the repo in parallel and respects `.gitignore` exactly the way developers expect.
+- **The `git` CLI instead of a git library.** One `git ls-files` and one `git log` call give all the history data in a single pass, with no libgit2/OpenSSL to link. That keeps cross-platform builds simple, and the scan still works when git isn't installed.
 - **Library + binary workspace.** All analysis lives in `ctx-clean-core`; the CLI, web UI, and TUI only render the same versioned JSON report, so they can't disagree.
 - **Local web UI embedded in the binary (Svelte 5 + Vite).** A browser gives the best bird's-eye view (e.g. a token treemap). The built UI is embedded in the binary, so it's still a single download. Svelte was chosen for its small bundle size.
 - **A terminal UI as well (ratatui),** for SSH and headless machines where a browser isn't available.

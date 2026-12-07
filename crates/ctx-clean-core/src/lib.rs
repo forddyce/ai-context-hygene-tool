@@ -3,18 +3,16 @@
 //! All analysis and actions live here; front-ends (CLI, web UI, TUI) only render
 //! the serializable report this crate produces.
 
+pub mod classify;
+pub mod git;
+pub mod model;
+pub mod scan;
+
+pub use model::{FileKind, FileRecord, Report};
+pub use scan::{ScanOptions, scan};
+
 /// Version of the engine crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Version of the JSON report schema shared by all front-ends.
 pub const SCHEMA_VERSION: u32 = 1;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_is_set() {
-        assert!(!VERSION.is_empty());
-    }
-}
