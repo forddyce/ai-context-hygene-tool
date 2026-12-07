@@ -14,11 +14,29 @@
 
 `ctx-clean ui` opens a local, read-only dashboard in your browser.
 
-| Overview | Findings with scoring receipts |
-|---|---|
-| ![Overview: total tokens, always-loaded tokens, tiers, tokens by kind](docs/screenshots/overview.png) | ![Findings: flagged files with their scoring receipts](docs/screenshots/findings.png) |
-| **Context drift** | **File detail** |
-| ![Context drift: dead paths, stale commands, stale stack claims, dead imports](docs/screenshots/drift.png) | ![File detail: metadata, receipt, drift findings, preview with the line highlighted](docs/screenshots/file.png) |
+### Overview
+
+Total and always-loaded tokens, tier counts, tokens by kind, and the biggest directories and files.
+
+![Overview: total tokens, always-loaded tokens, tiers, tokens by kind](docs/screenshots/overview.png)
+
+### Findings with scoring receipts
+
+Every flagged file, with the exact rules that fired and their points.
+
+![Findings: flagged files with their scoring receipts](docs/screenshots/findings.png)
+
+### Context drift
+
+Instruction files that no longer match the repo, with links to the exact line.
+
+![Context drift: dead paths, stale commands, stale stack claims, dead imports](docs/screenshots/drift.png)
+
+### File detail
+
+Metadata, receipt, drift findings, and a preview with the flagged line highlighted.
+
+![File detail: metadata, receipt, drift findings, preview with the line highlighted](docs/screenshots/file.png)
 
 ## Why
 
