@@ -8,6 +8,8 @@ license.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
+# Listed explicitly so the prebuilt (gitignored) web UI ships in the published crate.
+include = ["Cargo.toml", "src/**/*", "tests/**/*", "web-dist/**/*"]
 
 [[bin]]
 name = "ctx-clean"
@@ -16,8 +18,15 @@ path = "src/main.rs"
 [dependencies]
 ctx-clean-core.workspace = true
 anyhow.workspace = true
+axum.workspace = true
 clap.workspace = true
+getrandom.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+webbrowser.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tower.workspace = true

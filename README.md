@@ -6,7 +6,19 @@
 
 **Find AI slop in your repo: token-heavy noise, stale docs, and context drift.**
 
-> **Status: early development (pre-alpha).** `ctx-clean scan` (token report) and `ctx-clean check` (noise scoring with receipts, plus context drift) work; cleanup actions and the web UI are being built phase by phase. Commands marked *planned* don't exist yet.
+> **Status: early development (pre-alpha).** `ctx-clean scan` (token report), `ctx-clean check` (noise scoring with receipts, plus context drift), and `ctx-clean ui` (local web UI, read-only) work; cleanup actions are being built next. Commands marked *planned* don't exist yet.
+
+![ctx-clean treemap: tiles sized by tokens, colored by noise tier](docs/screenshots/treemap.png)
+
+## Preview
+
+`ctx-clean ui` opens a local, read-only dashboard in your browser.
+
+| Overview | Findings with scoring receipts |
+|---|---|
+| ![Overview: total tokens, always-loaded tokens, tiers, tokens by kind](docs/screenshots/overview.png) | ![Findings: flagged files with their scoring receipts](docs/screenshots/findings.png) |
+| **Context drift** | **File detail** |
+| ![Context drift: dead paths, stale commands, stale stack claims, dead imports](docs/screenshots/drift.png) | ![File detail: metadata, receipt, drift findings, preview with the line highlighted](docs/screenshots/file.png) |
 
 ## Why
 
@@ -50,11 +62,27 @@ cd ..
 cargo build --release
 ./target/release/ctx-clean scan /path/to/your/repo
 
+# 3. Open the web UI
+./target/release/ctx-clean ui /path/to/your/repo
+
 # Or run without a release build
 cargo run -p ctx-clean -- scan /path/to/your/repo
 ```
 
 `git` is optional: without it (or outside a git repo) the scan still works, just without git metadata.
+
+The web UI is embedded into the binary at build time, so rebuild the CLI after `npm run build`. If you skip step 1, everything else still works and `ctx-clean ui` shows a page explaining how to build the UI.
+
+### Working on the web UI
+
+For hot reload, run the server and the Vite dev server side by side:
+
+```sh
+cargo run -p ctx-clean -- ui /path/to/your/repo --port 7878 --no-open
+cd web && npm run dev
+```
+
+Then open `http://localhost:5173/api/session?t=<token>`, using the token from the URL the first command printed. Vite proxies `/api` to the Rust server (set `CTX_CLEAN_API` to use another address).
 
 ### Run the checks
 
@@ -169,10 +197,27 @@ CLAUDE.md:6  `npm run test:e2e`: no package.json defines a "test:e2e" script
 
 Files imported from `CLAUDE.md` with `@path` count as always-loaded too.
 
+### `ctx-clean ui [PATH]`
+
+Starts a local web server and opens the dashboard in your browser: overview, a token treemap (tiles sized by tokens, colored by noise tier), findings with receipts, context drift, and file details with a preview. It is read-only for now; use **Rescan** after changing files.
+
+| Option | Description |
+|---|---|
+| `--include-ignored` | Also scan files excluded by `.gitignore` |
+| `--port N` | Port to listen on (default: a random free port) |
+| `--no-open` | Print the link instead of opening a browser (e.g. over SSH, then forward the port) |
+
+The server is built to be safe on a shared machine:
+
+- It listens on `127.0.0.1` only, never on your network.
+- The printed link contains a random one-time token that is exchanged for an `HttpOnly`, `SameSite=Strict` session cookie. Without it, the API refuses every request.
+- Requests with an unexpected `Host` header (DNS rebinding) or a cross-site `Origin` are rejected.
+- File previews are limited to files in the current report: no path traversal, no ignored files.
+- Press `Ctrl+C` to stop it; the token dies with the process.
+
 ### Planned commands
 
 ```text
-ctx-clean ui              # local web UI in your browser
 ctx-clean tui             # terminal UI
 ctx-clean ignore|archive|trash <paths...> [--dry-run]
 ctx-clean restore
@@ -184,9 +229,9 @@ ctx-clean restore
 - **The `ignore` crate** (from ripgrep) walks the repo in parallel and respects `.gitignore` exactly the way developers expect.
 - **The `git` CLI instead of a git library.** One `git ls-files` and one `git log` call give all the history data in a single pass, with no libgit2/OpenSSL to link. That keeps cross-platform builds simple, and the scan still works when git isn't installed.
 - **Library + binary workspace.** All analysis lives in `ctx-clean-core`; the CLI, web UI, and TUI only render the same versioned JSON report, so they can't disagree.
-- **Local web UI embedded in the binary (Svelte 5 + Vite).** A browser gives the best bird's-eye view (e.g. a token treemap). The built UI is embedded in the binary, so it's still a single download. Svelte was chosen for its small bundle size.
+- **Local web UI embedded in the binary (Svelte 5 + Vite, served by `axum`).** A browser gives the best bird's-eye view (e.g. a token treemap, laid out with `d3-hierarchy`). The built UI (~30 KB gzipped JS) is embedded with `rust-embed`, so it's still a single download. Svelte was chosen for its small bundle size. The UI is dark-only to keep it simple.
 - **A terminal UI as well (ratatui),** for SSH and headless machines where a browser isn't available.
-- **Local-only server with real safeguards.** Because the UI can move files, the server binds to `127.0.0.1` only, requires a random per-session token, and checks `Host`/`Origin` headers.
+- **Local-only server with real safeguards.** Because the UI will be able to move files, the server binds to `127.0.0.1` only, requires a random per-session token, checks `Host`/`Origin` headers, and sends a strict Content Security Policy. Session cookies are named per port, so two `ctx-clean ui` sessions don't log each other out.
 - **Per-agent ignore writers.** There is no universal "AI ignore" file. Cursor, Aider, JetBrains AI, and Gemini CLI use their own ignore files, and Claude Code has **no** `.claudeignore`: it uses `permissions.deny` `Read(...)` rules in `.claude/settings.json`. `ctx-clean` writes the right format for each agent it detects (for Claude, it asks and defaults to the personal `.claude/settings.local.json`).
 - **Deterministic scoring with conservative weights.** No single signal can mark a file "Safe to Clean"; it always takes at least two independent signals. Every rule has a stable ID shown in the receipt, and all weights live in one table (`crates/ctx-clean-core/src/rules.rs`).
 - **Language-agnostic reference search.** Instead of a parser per language, one Aho–Corasick pass looks for each file's name and common import spellings (`./stem`, `dir/stem`, `dir.stem`, `mod stem`, `import stem`). It's fast, works for any language, and errs on the side of "referenced" (safe direction).

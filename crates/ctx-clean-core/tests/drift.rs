@@ -186,6 +186,43 @@ fn reports_duplicated_and_drifted_instruction_files() {
 }
 
 #[test]
+fn identical_instruction_files_suggest_claude_import_only_when_possible() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = "\
+- Always run the full test suite before committing changes.
+- Never edit generated files under the build directory.
+- Prefer small, focused pull requests with clear descriptions.
+";
+    for name in ["AGENTS.md", "CLAUDE.md", ".cursorrules"] {
+        write(dir.path(), name, shared);
+    }
+    let r = scan(dir.path(), &ScanOptions::default()).unwrap();
+    let msgs: Vec<_> = r
+        .drift
+        .iter()
+        .filter(|d| d.rule == "drift.duplicate_instructions")
+        .map(|d| (d.path.as_str(), d.message.as_str()))
+        .collect();
+    assert_eq!(
+        msgs,
+        [
+            (
+                ".cursorrules",
+                "Same instructions as AGENTS.md (3 lines, ~44 tokens): keep one source of truth"
+            ),
+            (
+                ".cursorrules",
+                "Same instructions as CLAUDE.md (3 lines, ~44 tokens): keep one source of truth, e.g. make CLAUDE.md just @.cursorrules"
+            ),
+            (
+                "AGENTS.md",
+                "Same instructions as CLAUDE.md (3 lines, ~44 tokens): keep one source of truth, e.g. make CLAUDE.md just @AGENTS.md"
+            ),
+        ]
+    );
+}
+
+#[test]
 fn reports_always_loaded_budget() {
     let dir = tempfile::tempdir().unwrap();
     write(

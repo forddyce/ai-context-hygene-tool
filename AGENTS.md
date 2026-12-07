@@ -21,4 +21,7 @@ cd web && npm run check && npm run build
 ## Conventions
 - Dependencies: only use releases ≥ 7 days old. npm: exact pins, install with `npm install --min-release-age=7`. Rust: add to `[workspace.dependencies]` in the root `Cargo.toml`. Whenever `Cargo.lock` changes, check every registry crate's publish date (crates.io API `/api/v1/crates/<name>/<version>`, `created_at`) and use `cargo update -p <name>@<ver> --precise <older>` for anything too new, transitive crates included.
 - Git metadata comes from the `git` CLI (`crates/ctx-clean-core/src/git.rs`), not a git library.
+- Web UI: release builds embed `crates/ctx-clean/web-dist` at compile time, so run `npm run build` in `web/` **before** `cargo build --release`. Debug builds read the folder at runtime. The UI is dark-only.
+- `ctx-clean ui` runs until stopped: start it in the background and read its output with a short timeout (it prints the session link right away).
+- Exception to the 7-day rule: `pin-project-lite` 0.2.19 (every older 0.2.x since 0.2.7 is yanked for a soundness bug).
 - No CI yet (planned for Phase 5); checks are run locally.

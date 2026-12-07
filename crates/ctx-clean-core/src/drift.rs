@@ -674,8 +674,15 @@ fn duplicate_instructions(files: &[&Scanned], out: &mut Vec<DriftFinding>) {
             let (only_a, only_b) = (la.len() - shared.len(), lb.len() - shared.len());
             let lines = |n: usize| format!("{n} line{}", if n == 1 { "" } else { "s" });
             let message = if only_a == 0 && only_b == 0 {
+                let tip = if is_claude_memory(a) {
+                    format!(", e.g. make this file just @{b}")
+                } else if is_claude_memory(b) {
+                    format!(", e.g. make {b} just @{a}")
+                } else {
+                    String::new()
+                };
                 format!(
-                    "Same instructions as {b} ({}, ~{} tokens): keep one source of truth, e.g. import it with @{b}",
+                    "Same instructions as {b} ({}, ~{} tokens): keep one source of truth{tip}",
                     lines(shared.len()),
                     thousands(tokens)
                 )
