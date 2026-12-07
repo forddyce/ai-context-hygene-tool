@@ -59,6 +59,33 @@ pub struct FileGit {
     pub commits_since: Option<u32>,
 }
 
+/// Noise classification tier, from the clamped 0–100 score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    Healthy,
+    Review,
+    Safe,
+}
+
+impl Tier {
+    pub fn label(self) -> &'static str {
+        match self {
+            Tier::Safe => "SAFE TO CLEAN",
+            Tier::Review => "REVIEW FIRST",
+            Tier::Healthy => "HEALTHY",
+        }
+    }
+}
+
+/// One line of a scoring receipt: which rule fired, its points, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReceiptLine {
+    pub rule: String,
+    pub points: i32,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct FileRecord {
     /// Path relative to the scan root, always with `/` separators.
@@ -68,7 +95,15 @@ pub struct FileRecord {
     pub tokens: u64,
     /// Loaded by an agent on every turn/session (root instruction files, always-apply rules).
     pub always_loaded: bool,
+    /// Filesystem modification time (Unix timestamp).
+    pub modified_time: Option<i64>,
     pub git: Option<FileGit>,
+    /// Noise score, clamped to 0–100.
+    pub score: u8,
+    pub tier: Tier,
+    pub receipt: Vec<ReceiptLine>,
+    /// Set when a hard veto applies; the file is never flagged for cleanup.
+    pub protected: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +124,14 @@ pub struct Totals {
     pub skipped_unreadable: u64,
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct TierSummary {
+    pub safe_files: u64,
+    pub safe_tokens: u64,
+    pub review_files: u64,
+    pub review_tokens: u64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct KindSummary {
     pub kind: FileKind,
@@ -106,6 +149,7 @@ pub struct Report {
     pub token_estimator: String,
     pub git: Option<GitSummary>,
     pub totals: Totals,
+    pub tiers: TierSummary,
     /// Non-empty kinds, sorted by tokens descending.
     pub by_kind: Vec<KindSummary>,
     /// All scanned text files, sorted by path.
@@ -120,6 +164,18 @@ pub struct DirSummary {
 }
 
 impl Report {
+    /// Files at or above `min` tier, sorted by score then tokens (descending).
+    pub fn findings(&self, min: Tier) -> Vec<&FileRecord> {
+        let mut files: Vec<_> = self.files.iter().filter(|f| f.tier >= min).collect();
+        files.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then_with(|| b.tokens.cmp(&a.tokens))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        files
+    }
+
     /// Files sorted by tokens descending.
     pub fn top_files(&self, n: usize) -> Vec<&FileRecord> {
         let mut files: Vec<_> = self.files.iter().collect();

@@ -175,6 +175,7 @@ dependencies = [
 name = "ctx-clean-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "ignore",
  "serde",

@@ -62,6 +62,45 @@ fn scan_json_output() {
     assert_eq!(json["totals"]["always_loaded_tokens"], 100);
 }
 
+/// Outside git: unreferenced `notes_old.md` = orphan 40 + strong name 30 - recent 20 = 50 (review).
+fn noisy_dir() -> tempfile::TempDir {
+    let dir = sample_dir();
+    fs::write(dir.path().join("notes_old.md"), "stale idea\n").unwrap();
+    dir
+}
+
+#[test]
+fn check_prints_receipts() {
+    let dir = noisy_dir();
+    let out = ctx_clean().arg("check").arg(dir.path()).output().unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("REVIEW FIRST"), "{stdout}");
+    assert!(
+        stdout.contains("notes_old.md  |  ~3 tokens  |  Score: 50 [REVIEW FIRST]"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("├─ +40  Unreferenced"), "{stdout}");
+    assert!(stdout.contains("noise.name.strong"), "{stdout}");
+    assert!(stdout.contains("└─ -20  Recently modified"), "{stdout}");
+}
+
+#[test]
+fn check_fail_on_sets_exit_code() {
+    let dir = noisy_dir();
+    let code = |tier: &str| {
+        ctx_clean()
+            .args(["check", "--fail-on", tier])
+            .arg(dir.path())
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    assert_eq!(code("review"), Some(1));
+    assert_eq!(code("safe"), Some(0));
+}
+
 #[test]
 fn scan_missing_path_fails() {
     let out = ctx_clean()

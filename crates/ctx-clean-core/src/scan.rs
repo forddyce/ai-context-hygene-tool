@@ -1,6 +1,7 @@
 //! Repository walking, binary detection, and token estimation.
 
 use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -11,7 +12,8 @@ use ignore::{WalkBuilder, WalkState};
 
 use crate::classify::{classify, is_always_loaded};
 use crate::git::GitInfo;
-use crate::model::{FileKind, FileRecord, KindSummary, Report, Totals};
+use crate::model::{FileKind, FileRecord, KindSummary, Report, Tier, TierSummary, Totals};
+use crate::noise;
 
 /// Bytes inspected for a NUL byte to decide whether a file is binary.
 const BINARY_SNIFF_BYTES: usize = 8 * 1024;
@@ -31,13 +33,29 @@ pub fn estimate_tokens(text: &str) -> u64 {
     (text.chars().count() as u64).div_ceil(CHARS_PER_TOKEN)
 }
 
+/// A scanned text file plus the data the noise checks need but the report doesn't keep.
+pub(crate) struct Scanned {
+    pub record: FileRecord,
+    /// Full text, kept only for files that may reference others (not data/build/lockfiles).
+    pub content: Option<String>,
+    /// Hash of the full contents (absent for files too large to read fully).
+    pub hash: Option<u64>,
+}
+
 enum Entry {
-    File(FileRecord),
+    File(Box<Scanned>),
     Binary,
     Unreadable,
 }
 
-/// Scan `root` and build a [`Report`].
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Scan `root`, score every file for noise, and build a [`Report`].
 pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
     let root = root
         .canonicalize()
@@ -46,16 +64,18 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
         bail!("{} is not a directory", root.display());
     }
 
+    let now = unix_now();
     let git = GitInfo::collect(&root);
     let entries = walk(&root, opts);
 
     let mut totals = Totals::default();
-    let mut files = Vec::new();
+    let mut scanned = Vec::new();
     for entry in entries {
         match entry {
             Entry::Binary => totals.skipped_binary += 1,
             Entry::Unreadable => totals.skipped_unreadable += 1,
-            Entry::File(mut rec) => {
+            Entry::File(mut s) => {
+                let rec = &mut s.record;
                 rec.git = git.as_ref().map(|g| g.file(&rec.path));
                 totals.files += 1;
                 totals.bytes += rec.bytes;
@@ -63,26 +83,46 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
                 if rec.always_loaded {
                     totals.always_loaded_tokens += rec.tokens;
                 }
-                files.push(rec);
+                scanned.push(*s);
             }
         }
     }
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    scanned.sort_by(|a, b| a.record.path.cmp(&b.record.path));
+
+    let git_summary = git.and_then(|g| g.summary);
+    noise::score(&mut scanned, git_summary.as_ref(), now);
+    let files: Vec<FileRecord> = scanned.into_iter().map(|s| s.record).collect();
 
     Ok(Report {
         schema_version: crate::SCHEMA_VERSION,
         tool_version: crate::VERSION.to_string(),
         root: root.display().to_string(),
-        generated_at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0),
+        generated_at: now,
         token_estimator: format!("chars/{CHARS_PER_TOKEN}"),
-        git: git.and_then(|g| g.summary),
+        git: git_summary,
         totals,
+        tiers: summarize_tiers(&files),
         by_kind: summarize_kinds(&files),
         files,
     })
+}
+
+fn summarize_tiers(files: &[FileRecord]) -> TierSummary {
+    let mut t = TierSummary::default();
+    for f in files {
+        match f.tier {
+            Tier::Safe => {
+                t.safe_files += 1;
+                t.safe_tokens += f.tokens;
+            }
+            Tier::Review => {
+                t.review_files += 1;
+                t.review_tokens += f.tokens;
+            }
+            Tier::Healthy => {}
+        }
+    }
+    t
 }
 
 fn walk(root: &Path, opts: &ScanOptions) -> Vec<Entry> {
@@ -133,7 +173,15 @@ fn read_entry(root: &Path, path: &Path) -> Entry {
     let Ok(mut file) = File::open(path) else {
         return Entry::Unreadable;
     };
-    let bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let Ok(meta) = file.metadata() else {
+        return Entry::Unreadable;
+    };
+    let bytes = meta.len();
+    let modified_time = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
 
     let mut head = vec![0; BINARY_SNIFF_BYTES.min(bytes as usize)];
     if file.read_exact(&mut head).is_err() {
@@ -143,28 +191,45 @@ fn read_entry(root: &Path, path: &Path) -> Entry {
         return Entry::Binary;
     }
 
-    let (tokens, content) = if bytes > MAX_DECODE_BYTES {
+    let (tokens, text, hash) = if bytes > MAX_DECODE_BYTES {
         (
             bytes.div_ceil(CHARS_PER_TOKEN),
             String::from_utf8_lossy(&head).into_owned(),
+            None,
         )
     } else {
         let mut buf = head;
         if file.read_to_end(&mut buf).is_err() {
             return Entry::Unreadable;
         }
+        let mut hasher = DefaultHasher::new();
+        buf.hash(&mut hasher);
         let text = String::from_utf8_lossy(&buf).into_owned();
-        (estimate_tokens(&text), text)
+        (estimate_tokens(&text), text, Some(hasher.finish()))
     };
 
-    Entry::File(FileRecord {
-        kind: classify(&rel),
-        always_loaded: is_always_loaded(&rel, &content),
-        path: rel,
-        bytes,
-        tokens,
-        git: None,
-    })
+    let kind = classify(&rel);
+    let always_loaded = is_always_loaded(&rel, &text);
+    let keep_content =
+        hash.is_some() && !matches!(kind, FileKind::Data | FileKind::Build | FileKind::Lockfile);
+
+    Entry::File(Box::new(Scanned {
+        record: FileRecord {
+            path: rel,
+            kind,
+            bytes,
+            tokens,
+            always_loaded,
+            modified_time,
+            git: None,
+            score: 0,
+            tier: Tier::Healthy,
+            receipt: Vec::new(),
+            protected: None,
+        },
+        content: keep_content.then_some(text),
+        hash,
+    }))
 }
 
 fn summarize_kinds(files: &[FileRecord]) -> Vec<KindSummary> {

@@ -6,7 +6,7 @@
 
 **Find AI slop in your repo: token-heavy noise, stale docs, and context drift.**
 
-> **Status: early development (pre-alpha).** `ctx-clean scan` (token report) works; scoring, drift checks, cleanup actions, and the web UI are being built phase by phase. Commands marked *planned* don't exist yet.
+> **Status: early development (pre-alpha).** `ctx-clean scan` (token report) and `ctx-clean check` (noise scoring with receipts) work; drift checks, cleanup actions, and the web UI are being built phase by phase. Commands marked *planned* don't exist yet.
 
 ## Why
 
@@ -103,11 +103,53 @@ Always-loaded files
 
 Tokens are estimated as `characters / 4`. *Always-loaded* files are agent instruction files loaded at the start of every session: root `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, and Cursor/Windsurf rules marked always-apply.
 
+### `ctx-clean check [PATH]`
+
+Scores every file for noise and prints the flagged ones with a **scoring receipt** explaining exactly why.
+
+| Option | Description |
+|---|---|
+| `--include-ignored` | Also scan files excluded by `.gitignore` |
+| `--json` | Print the full report as JSON (every file's score, tier, and receipt) |
+| `--fail-on safe\|review` | Exit with code 1 if any file reaches that tier (for CI) |
+
+Example:
+
+```text
+docs/architecture_v1_old.md  |  ~4,820 tokens  |  Score: 90 [SAFE TO CLEAN]
+  ├─ +40  Unreferenced (no other file mentions architecture_v1_old.md)  noise.orphan.doc
+  ├─ +30  Matches noise naming pattern (*_old.*)                        noise.name.strong
+  └─ +20  Stale (untouched for 94 days / 37 commits)                    noise.stale
+```
+
+Files are grouped into tiers by score (0–100):
+
+- **Safe to clean (70–100):** high-confidence noise. It always takes at least two independent signals.
+- **Review first (40–69):** likely stale or unreferenced; needs a human look.
+- **Healthy (0–39):** not reported.
+
+#### Scoring rules
+
+| Rule | Points | When |
+|---|---|---|
+| `noise.orphan.doc` | +40 | A doc file whose name no other file mentions |
+| `noise.orphan.code` | +30 | A code file that nothing imports or mentions (entrypoints like `main.*`, `index.*`, `*.config.*`, `scripts/` are excluded) |
+| `noise.name.strong` | +30 | `*_old.*`, `*_backup.*`, `*.bak`, `*.orig`, `*_copy.*`, `scratch*`, `temp_*`, `tmp_*`, `*_deprecated.*` |
+| `noise.name.weak` | +20 | Agent scratch docs (`plan*`, `notes*`, `session*`, `prompt*`, `handoff*`, `progress*`), `*_draft.*`, `*_v2`, `debug_*`, `test_*` outside test folders |
+| `noise.git.untracked_root` | +20 | Untracked file in the repo root or `docs/` |
+| `noise.git.untracked` | +10 | Untracked file elsewhere |
+| `noise.stale.strong` | +30 | Untouched for > 180 days and ≥ 50 commits since |
+| `noise.stale` | +20 | Untouched for > 60 days and ≥ 20 commits since |
+| `noise.duplicate` | +30 | Byte-identical copy of another file |
+| `noise.bulk.data` | +15 | Data/log/JSON file ≥ 5,000 tokens |
+| `value.referenced_by_instructions` | −30 | Mentioned in an agent instruction file or README |
+| `value.recently_modified` | −20 | Changed in the last 14 days or last 10 commits |
+
+Only the strongest rule per category counts. Some files are **never flagged**: agent instruction files, manifests and lockfiles, `.env*`, README/LICENSE/CHANGELOG, CI and migrations, `.github/`/`.claude/`/`.cursor/` folders, and build output.
+
 ### Planned commands
 
 ```text
-ctx-clean check           # findings (noise / drift / deps) with scoring receipts
-ctx-clean check --json    # machine-readable output for CI
 ctx-clean ui              # local web UI in your browser
 ctx-clean tui             # terminal UI
 ctx-clean ignore|archive|trash <paths...> [--dry-run]
@@ -124,7 +166,8 @@ ctx-clean restore
 - **A terminal UI as well (ratatui),** for SSH and headless machines where a browser isn't available.
 - **Local-only server with real safeguards.** Because the UI can move files, the server binds to `127.0.0.1` only, requires a random per-session token, and checks `Host`/`Origin` headers.
 - **Per-agent ignore writers.** There is no universal "AI ignore" file. Cursor, Aider, JetBrains AI, and Gemini CLI use their own ignore files, and Claude Code has **no** `.claudeignore`: it uses `permissions.deny` `Read(...)` rules in `.claude/settings.json`. `ctx-clean` writes the right format for each agent it detects (for Claude, it asks and defaults to the personal `.claude/settings.local.json`).
-- **Deterministic scoring with conservative weights.** No single signal can mark a file "Safe to Clean"; it always takes at least two independent signals. Every rule has a stable ID shown in the receipt.
+- **Deterministic scoring with conservative weights.** No single signal can mark a file "Safe to Clean"; it always takes at least two independent signals. Every rule has a stable ID shown in the receipt, and all weights live in one table (`crates/ctx-clean-core/src/rules.rs`).
+- **Language-agnostic reference search.** Instead of a parser per language, one Aho–Corasick pass looks for each file's name and common import spellings (`./stem`, `dir/stem`, `dir.stem`, `mod stem`, `import stem`). It's fast, works for any language, and errs on the side of "referenced" (safe direction).
 - **Manual rescan.** No file watcher: simpler and predictable. The UI rescans after each action.
 - **Dual MIT / Apache-2.0 license,** the Rust ecosystem convention.
 

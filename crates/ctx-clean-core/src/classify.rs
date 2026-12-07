@@ -100,7 +100,14 @@ const CONFIG_EXTS: &[&str] = &[
     "nvmrc",
 ];
 
-const CONFIG_NAMES: &[&str] = &["Dockerfile", "Makefile", "justfile", "Justfile", "Procfile"];
+const CONFIG_NAMES: &[&str] = &[
+    "Dockerfile",
+    "Makefile",
+    "justfile",
+    "Justfile",
+    "Procfile",
+    "CMakeLists.txt",
+];
 
 const DATA_EXTS: &[&str] = &["csv", "tsv", "log", "sql", "ndjson", "jsonl"];
 
@@ -166,10 +173,13 @@ pub fn classify(path: &str) -> FileKind {
             FileKind::Code
         };
     }
+    if CONFIG_NAMES.contains(&name) || (name.starts_with("requirements") && ext == "txt") {
+        return FileKind::Config;
+    }
     if DOC_EXTS.contains(&ext) || DOC_NAME_PREFIXES.iter().any(|p| name.starts_with(p)) {
         return FileKind::Docs;
     }
-    if CONFIG_EXTS.contains(&ext) || CONFIG_NAMES.contains(&name) || name.starts_with(".env") {
+    if CONFIG_EXTS.contains(&ext) || name.starts_with(".env") {
         return FileKind::Config;
     }
     if DATA_EXTS.contains(&ext) {
@@ -224,6 +234,8 @@ mod tests {
             ("tests/cli.rs", FileKind::Test),
             ("README.md", FileKind::Docs),
             ("docs/notes.txt", FileKind::Docs),
+            ("requirements-dev.txt", FileKind::Config),
+            ("CMakeLists.txt", FileKind::Config),
             ("Cargo.toml", FileKind::Config),
             (".env.local", FileKind::Config),
             ("Dockerfile", FileKind::Config),

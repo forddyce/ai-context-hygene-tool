@@ -2,9 +2,10 @@ mod render;
 
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
-use ctx_clean_core::{ScanOptions, scan};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use ctx_clean_core::{Report, ScanOptions, Tier, scan};
 
 /// Find AI slop in your repo: token-heavy noise, stale docs, and context drift.
 #[derive(Parser)]
@@ -14,55 +15,105 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Args)]
+struct ScanArgs {
+    /// Directory to scan.
+    #[arg(default_value = ".")]
+    path: PathBuf,
+    /// Also scan files excluded by .gitignore (build output, caches, ...).
+    #[arg(long)]
+    include_ignored: bool,
+    /// Print the full report as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FailOn {
+    /// Fail if any file is "Safe to clean".
+    Safe,
+    /// Fail if any file is "Safe to clean" or "Review first".
+    Review,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Report token usage: totals, always-loaded tokens, top files, and breakdown by kind.
     Scan {
-        /// Directory to scan.
-        #[arg(default_value = ".")]
-        path: PathBuf,
-        /// Also scan files excluded by .gitignore (build output, caches, ...).
-        #[arg(long)]
-        include_ignored: bool,
-        /// Print the full report as JSON.
-        #[arg(long)]
-        json: bool,
-        /// Number of top files to list.
+        #[command(flatten)]
+        args: ScanArgs,
+        /// Number of top files and directories to list.
         #[arg(long, default_value_t = 10)]
         top: usize,
     },
+    /// Score files for noise and print findings with their scoring receipts.
+    Check {
+        #[command(flatten)]
+        args: ScanArgs,
+        /// Exit with code 1 if any file reaches this tier (for CI).
+        #[arg(long, value_enum)]
+        fail_on: Option<FailOn>,
+    },
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> ExitCode {
     match run(Cli::parse()) {
+        Ok(code) => code,
         // Output piped into e.g. `head` that exits early: not an error.
         Err(e)
             if e.downcast_ref::<io::Error>()
                 .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe) =>
         {
-            Ok(())
+            ExitCode::SUCCESS
         }
-        other => other,
+        Err(e) => {
+            eprintln!("Error: {e:#}");
+            ExitCode::from(2)
+        }
     }
 }
 
-fn run(cli: Cli) -> anyhow::Result<()> {
+fn report(args: &ScanArgs) -> anyhow::Result<Report> {
+    scan(
+        &args.path,
+        &ScanOptions {
+            include_ignored: args.include_ignored,
+        },
+    )
+}
+
+fn write_json(out: &mut impl Write, report: &Report) -> anyhow::Result<()> {
+    serde_json::to_writer_pretty(&mut *out, report)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+fn run(cli: Cli) -> anyhow::Result<ExitCode> {
+    let mut out = io::stdout().lock();
     match cli.command {
-        Command::Scan {
-            path,
-            include_ignored,
-            json,
-            top,
-        } => {
-            let report = scan(&path, &ScanOptions { include_ignored })?;
-            let mut out = io::stdout().lock();
-            if json {
-                serde_json::to_writer_pretty(&mut out, &report)?;
-                writeln!(out)?;
+        Command::Scan { args, top } => {
+            let report = report(&args)?;
+            if args.json {
+                write_json(&mut out, &report)?;
             } else {
                 render::scan_summary(&mut out, &report, top)?;
             }
         }
+        Command::Check { args, fail_on } => {
+            let report = report(&args)?;
+            if args.json {
+                write_json(&mut out, &report)?;
+            } else {
+                render::check_summary(&mut out, &report)?;
+            }
+            let threshold = fail_on.map(|f| match f {
+                FailOn::Safe => Tier::Safe,
+                FailOn::Review => Tier::Review,
+            });
+            if threshold.is_some_and(|t| !report.findings(t).is_empty()) {
+                return Ok(ExitCode::from(1));
+            }
+        }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

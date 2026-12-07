@@ -2,20 +2,8 @@
 
 use std::io::{self, Write};
 
-use ctx_clean_core::Report;
-
-/// `1234567` -> `"1,234,567"`.
-pub fn thousands(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
+use ctx_clean_core::fmt::thousands;
+use ctx_clean_core::{FileRecord, Report, Tier};
 
 pub fn human_bytes(n: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
@@ -167,16 +155,84 @@ pub fn scan_summary(out: &mut impl Write, r: &Report, top: usize) -> io::Result<
     Ok(())
 }
 
+/// One flagged file with its full scoring receipt.
+pub fn receipt(out: &mut impl Write, f: &FileRecord) -> io::Result<()> {
+    writeln!(
+        out,
+        "{}  |  {} tokens  |  Score: {} [{}]",
+        f.path,
+        approx(f.tokens),
+        f.score,
+        f.tier.label()
+    )?;
+    let last = f.receipt.len().saturating_sub(1);
+    for (i, line) in f.receipt.iter().enumerate() {
+        let branch = if i == last { "└─" } else { "├─" };
+        writeln!(
+            out,
+            "  {branch} {:<4} {:<64} {}",
+            format!("{:+}", line.points),
+            line.reason,
+            line.rule
+        )?;
+    }
+    Ok(())
+}
+
+pub fn check_summary(out: &mut impl Write, r: &Report) -> io::Result<()> {
+    let t = &r.tiers;
+    writeln!(out, "ctx-clean check · {}", r.root)?;
+    writeln!(out)?;
+    writeln!(
+        out,
+        "  {:<15}{:<14}{} tokens",
+        "Safe to clean",
+        plural(t.safe_files, "file"),
+        approx(t.safe_tokens)
+    )?;
+    writeln!(
+        out,
+        "  {:<15}{:<14}{} tokens",
+        "Review first",
+        plural(t.review_files, "file"),
+        approx(t.review_tokens)
+    )?;
+    if r.git.is_none() {
+        writeln!(
+            out,
+            "  (not a git repository: staleness and untracked checks were skipped)"
+        )?;
+    }
+
+    for tier in [Tier::Safe, Tier::Review] {
+        let files: Vec<_> = r
+            .findings(tier)
+            .into_iter()
+            .filter(|f| f.tier == tier)
+            .collect();
+        if files.is_empty() {
+            continue;
+        }
+        writeln!(out)?;
+        writeln!(out, "{}", tier.label())?;
+        for f in files {
+            writeln!(out)?;
+            receipt(out, f)?;
+        }
+    }
+    if t.safe_files + t.review_files == 0 {
+        writeln!(out)?;
+        writeln!(out, "No files flagged.")?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn formats_numbers() {
-        assert_eq!(thousands(0), "0");
-        assert_eq!(thousands(999), "999");
-        assert_eq!(thousands(1000), "1,000");
-        assert_eq!(thousands(1234567), "1,234,567");
         assert_eq!(human_bytes(512), "512 B");
         assert_eq!(human_bytes(1536), "1.5 KB");
         assert_eq!(ago(10 * 86_400, 0), "10 days ago");

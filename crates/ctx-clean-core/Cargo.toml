@@ -9,6 +9,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+aho-corasick.workspace = true
 anyhow.workspace = true
 ignore.workspace = true
 serde.workspace = true
