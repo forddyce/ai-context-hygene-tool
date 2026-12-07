@@ -135,10 +135,12 @@ fn summarize_tiers(files: &[FileRecord]) -> TierSummary {
 
 fn walk(root: &Path, opts: &ScanOptions) -> Vec<Entry> {
     let mut builder = WalkBuilder::new(root);
-    builder
-        .hidden(false)
-        .require_git(false)
-        .filter_entry(|e| e.file_name() != ".git");
+    builder.hidden(false).require_git(false).filter_entry(|e| {
+        !matches!(
+            e.file_name().to_str(),
+            Some(".git" | ".ctx-archive" | ".ctx-clean")
+        )
+    });
     if opts.include_ignored {
         builder
             .git_ignore(false)

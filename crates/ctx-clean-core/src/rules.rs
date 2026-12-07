@@ -165,6 +165,18 @@ const STANDARD_DOC_PREFIXES: &[&str] = &[
 
 const TOOL_CONFIG_DIRS: &[&str] = &[".github", ".claude", ".devin", ".cursor", ".windsurf"];
 
+/// Files whose contents merely *list paths to exclude* (agent ignore files, Claude
+/// deny-rule settings). A file name appearing there is not a use of the file, so
+/// these are excluded from the reference search.
+pub(crate) fn is_agent_exclusion_file(path: &str) -> bool {
+    let name = file_name(path).to_ascii_lowercase();
+    TOOL_IGNORE_FILES.contains(&name.as_str())
+        || matches!(
+            path,
+            ".claude/settings.json" | ".claude/settings.local.json"
+        )
+}
+
 /// Hard vetoes: files that are never flagged for cleanup. Returns the reason.
 pub fn protection(path: &str, kind: FileKind) -> Option<&'static str> {
     let name = file_name(path).to_ascii_lowercase();

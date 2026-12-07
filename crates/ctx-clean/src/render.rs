@@ -246,6 +246,76 @@ pub fn check_summary(out: &mut impl Write, r: &Report) -> io::Result<()> {
     Ok(())
 }
 
+/// Print the change list of a planned action (used for both dry-run and confirmation).
+pub fn action_plan(
+    out: &mut impl Write,
+    plan: &ctx_clean_core::ActionOutcome,
+    dry_run: bool,
+) -> io::Result<()> {
+    if dry_run {
+        writeln!(out, "Dry run — no files will be changed.")?;
+    } else {
+        writeln!(out, "Planned changes:")?;
+    }
+    for c in &plan.changes {
+        writeln!(out, "  {} — {}", c.file, c.detail)?;
+    }
+    for w in &plan.warnings {
+        writeln!(out, "  warning: {w}")?;
+    }
+    Ok(())
+}
+
+pub fn action_outcome(out: &mut impl Write, o: &ctx_clean_core::ActionOutcome) -> io::Result<()> {
+    writeln!(out, "Done.")?;
+    for w in &o.warnings {
+        writeln!(out, "  warning: {w}")?;
+    }
+    if let Some(id) = &o.entry_id {
+        writeln!(
+            out,
+            "Recorded as {id} — undo with `ctx-clean restore {id}`."
+        )?;
+    }
+    Ok(())
+}
+
+pub fn manifest_list(out: &mut impl Write, m: &ctx_clean_core::Manifest) -> io::Result<()> {
+    if m.entries.is_empty() {
+        writeln!(out, "No actions recorded yet.")?;
+        return Ok(());
+    }
+    writeln!(out, "Action history:")?;
+    for e in &m.entries {
+        let state = if e.undone { " (undone)" } else { "" };
+        writeln!(
+            out,
+            "  {}  {}  {}{}",
+            e.id,
+            e.action.label(),
+            plural(e.items.len() as u64, "path"),
+            state
+        )?;
+        for item in &e.items {
+            writeln!(out, "    {}", item.path)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn restore_outcome(out: &mut impl Write, o: &ctx_clean_core::RestoreOutcome) -> io::Result<()> {
+    for r in &o.restored {
+        writeln!(out, "  {r}")?;
+    }
+    for w in &o.warnings {
+        writeln!(out, "  warning: {w}")?;
+    }
+    if o.restored.is_empty() && o.warnings.is_empty() {
+        writeln!(out, "Nothing to restore.")?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

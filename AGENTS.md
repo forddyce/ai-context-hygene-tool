@@ -3,7 +3,7 @@
 Project: `ctx-clean`, a Rust CLI (+ embedded Svelte web UI) that analyzes repos for AI context noise.
 
 ## Layout
-- `crates/ctx-clean-core`: library, all analysis/actions.
+- `crates/ctx-clean-core`: library, all analysis/actions (`actions.rs` = plan/apply/restore + `.ctx-clean/manifest.json`).
 - `crates/ctx-clean`: binary (CLI; later web server + TUI).
 - `web/`: Svelte 5 + Vite + TS. Builds into `crates/ctx-clean/web-dist/` (gitignored).
 
@@ -24,4 +24,4 @@ cd web && npm run check && npm run build
 - Web UI: release builds embed `crates/ctx-clean/web-dist` at compile time, so run `npm run build` in `web/` **before** `cargo build --release`. Debug builds read the folder at runtime. The UI is dark-only.
 - `ctx-clean ui` runs until stopped: start it in the background and read its output with a short timeout (it prints the session link right away).
 - Exception to the 7-day rule: `pin-project-lite` 0.2.19 (every older 0.2.x since 0.2.7 is yanked for a soundness bug).
-- No CI yet (planned for Phase 5); checks are run locally.
+- CI exists now (`.github/workflows/ci.yml` + cargo-dist `release.yml`); still run all checks locally before committing. Release workflow is generated — edit `dist-workspace.toml` and re-run `cargo dist generate`, don't hand-edit `release.yml`.

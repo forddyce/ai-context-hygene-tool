@@ -7,12 +7,14 @@
   import Findings from './views/Findings.svelte'
   import Drift from './views/Drift.svelte'
   import FileDetail from './views/FileDetail.svelte'
+  import History from './views/History.svelte'
 
   const nav: { view: View; label: string }[] = [
     { view: 'overview', label: 'Overview' },
     { view: 'treemap', label: 'Treemap' },
     { view: 'findings', label: 'Findings' },
     { view: 'drift', label: 'Drift' },
+    { view: 'history', label: 'History' },
   ]
 
   onMount(load)
@@ -79,6 +81,8 @@
       <Findings report={app.report} params={route.params} />
     {:else if route.view === 'drift'}
       <Drift report={app.report} />
+    {:else if route.view === 'history'}
+      <History />
     {:else if route.view === 'file'}
       <FileDetail
         report={app.report}

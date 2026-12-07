@@ -1,12 +1,14 @@
 mod render;
 mod server;
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use ctx_clean_core::{Report, ScanOptions, Tier, scan};
+use ctx_clean_core::{
+    ActionKind, ActionRequest, AgentKind, ClaudeTarget, Report, ScanOptions, Tier, actions, scan,
+};
 
 /// Find AI slop in your repo: token-heavy noise, stale docs, and context drift.
 #[derive(Parser)]
@@ -25,6 +27,72 @@ struct ScanArgs {
     #[arg(long)]
     include_ignored: bool,
     /// Print the full report as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum AgentArg {
+    /// .cursorignore
+    Cursor,
+    /// .aiderignore
+    Aider,
+    /// .aiignore
+    Jetbrains,
+    /// .geminiignore
+    Gemini,
+    /// permissions.deny Read(...) rules in .claude/settings*.json
+    Claude,
+    /// Write for every known agent.
+    All,
+}
+
+impl AgentArg {
+    fn expand(list: &[AgentArg]) -> Option<Vec<AgentKind>> {
+        if list.is_empty() {
+            return None;
+        }
+        if list.contains(&AgentArg::All) {
+            return Some(AgentKind::ALL.to_vec());
+        }
+        Some(
+            list.iter()
+                .map(|a| match a {
+                    AgentArg::Cursor => AgentKind::Cursor,
+                    AgentArg::Aider => AgentKind::Aider,
+                    AgentArg::Jetbrains => AgentKind::JetBrains,
+                    AgentArg::Gemini => AgentKind::Gemini,
+                    AgentArg::Claude => AgentKind::Claude,
+                    AgentArg::All => unreachable!(),
+                })
+                .collect(),
+        )
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ClaudeTargetArg {
+    /// .claude/settings.local.json (personal; the default).
+    Local,
+    /// .claude/settings.json (shared with the team).
+    Shared,
+}
+
+#[derive(Args)]
+struct ActionArgs {
+    /// Paths to act on, relative to the repo root.
+    #[arg(required = true)]
+    paths: Vec<String>,
+    /// Repo root to act on.
+    #[arg(long, default_value = ".")]
+    root: PathBuf,
+    /// Print the exact change list without touching anything.
+    #[arg(long)]
+    dry_run: bool,
+    /// Apply without an interactive confirmation.
+    #[arg(long)]
+    yes: bool,
+    /// Print the result as JSON.
     #[arg(long)]
     json: bool,
 }
@@ -71,6 +139,41 @@ enum Command {
         /// Print the URL instead of opening a browser.
         #[arg(long)]
         no_open: bool,
+    },
+    /// Add paths to each detected agent's ignore mechanism (files stay on disk).
+    Ignore {
+        #[command(flatten)]
+        args: ActionArgs,
+        /// Agents to write for (default: auto-detect). Repeatable, or comma-separated; `all` writes all.
+        #[arg(long, value_enum, value_delimiter = ',')]
+        agent: Vec<AgentArg>,
+        /// Which Claude settings file gets the deny rules.
+        #[arg(long, value_enum, default_value = "local")]
+        claude_target: ClaudeTargetArg,
+    },
+    /// Move paths into .ctx-archive/ (auto-added to .gitignore). Reversible.
+    Archive {
+        #[command(flatten)]
+        args: ActionArgs,
+    },
+    /// Move paths to the OS trash. Reversible via the OS trash.
+    Trash {
+        #[command(flatten)]
+        args: ActionArgs,
+    },
+    /// Undo a previous action (or list action history).
+    Restore {
+        /// Manifest entry id to undo (default: all entries not yet undone).
+        id: Option<String>,
+        /// Repo root to act on.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// List action history instead of restoring.
+        #[arg(long)]
+        list: bool,
+        /// Print the result as JSON.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -150,6 +253,108 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 return Ok(ExitCode::from(1));
             }
         }
+        Command::Ignore {
+            args,
+            agent,
+            claude_target,
+        } => run_action_cmd(
+            &mut out,
+            ActionKind::Ignore,
+            args,
+            Some(agent),
+            match claude_target {
+                ClaudeTargetArg::Local => ClaudeTarget::Local,
+                ClaudeTargetArg::Shared => ClaudeTarget::Shared,
+            },
+        )?,
+        Command::Archive { args } => run_action_cmd(
+            &mut out,
+            ActionKind::Archive,
+            args,
+            None,
+            ClaudeTarget::Local,
+        )?,
+        Command::Trash { args } => {
+            run_action_cmd(&mut out, ActionKind::Trash, args, None, ClaudeTarget::Local)?
+        }
+        Command::Restore {
+            id,
+            root,
+            list,
+            json,
+        } => {
+            if list {
+                let m = actions::list_manifest(&root)?;
+                if json {
+                    serde_json::to_writer_pretty(&mut out, &m)?;
+                    writeln!(out)?;
+                } else {
+                    render::manifest_list(&mut out, &m)?;
+                }
+            } else {
+                let outcome = actions::restore(&root, id.as_deref())?;
+                if json {
+                    serde_json::to_writer_pretty(&mut out, &outcome)?;
+                    writeln!(out)?;
+                } else {
+                    render::restore_outcome(&mut out, &outcome)?;
+                }
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Preview an action, confirm (unless --yes/--dry-run), then apply.
+fn run_action_cmd(
+    out: &mut impl Write,
+    kind: ActionKind,
+    args: ActionArgs,
+    agents: Option<Vec<AgentArg>>,
+    claude_target: ClaudeTarget,
+) -> anyhow::Result<()> {
+    let mut req = ActionRequest {
+        action: kind,
+        paths: args.paths,
+        agents: agents.and_then(|a| AgentArg::expand(&a)),
+        claude_target,
+        dry_run: true,
+    };
+    // Always plan first so the user sees the exact change list.
+    let plan = actions::run_action(&args.root, &req)?;
+    if args.dry_run {
+        if args.json {
+            serde_json::to_writer_pretty(&mut *out, &plan)?;
+            writeln!(out)?;
+        } else {
+            render::action_plan(&mut *out, &plan, true)?;
+        }
+        return Ok(());
+    }
+    render::action_plan(&mut *out, &plan, false)?;
+    if plan.changes.is_empty() {
+        return Ok(());
+    }
+    if !args.yes {
+        if !io::stdin().is_terminal() {
+            anyhow::bail!("not a terminal: re-run with --yes to apply, or --dry-run to preview");
+        }
+        write!(out, "Apply {} change(s)? [y/N] ", plan.changes.len())?;
+        out.flush()?;
+        let mut answer = String::new();
+        io::stdin().read_line(&mut answer)?;
+        if !matches!(answer.trim(), "y" | "Y" | "yes") {
+            writeln!(out, "Aborted; nothing changed.")?;
+            return Ok(());
+        }
+    }
+    req.dry_run = false;
+    let outcome = actions::run_action(&args.root, &req)?;
+    if args.json {
+        serde_json::to_writer_pretty(&mut *out, &outcome)?;
+        writeln!(out)?;
+    } else {
+        render::action_outcome(&mut *out, &outcome)?;
+    }
+    Ok(())
 }

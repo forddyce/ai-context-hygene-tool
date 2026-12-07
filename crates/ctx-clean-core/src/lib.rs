@@ -3,6 +3,7 @@
 //! All analysis and actions live here; front-ends (CLI, web UI, TUI) only render
 //! the serializable report this crate produces.
 
+pub mod actions;
 pub mod classify;
 mod drift;
 pub mod fmt;
@@ -12,6 +13,10 @@ mod noise;
 pub mod rules;
 pub mod scan;
 
+pub use actions::{
+    ActionKind, ActionOutcome, ActionRequest, AgentKind, ClaudeTarget, Manifest, ManifestEntry,
+    PlannedChange, RestoreOutcome, detect_agents,
+};
 pub use model::{DriftFinding, FileKind, FileRecord, Report, Tier};
 pub use scan::{ScanOptions, scan};
 

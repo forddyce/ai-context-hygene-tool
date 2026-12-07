@@ -6,13 +6,13 @@
 
 **Find AI slop in your repo: token-heavy noise, stale docs, and context drift.**
 
-> **Status: early development (pre-alpha).** `ctx-clean scan` (token report), `ctx-clean check` (noise scoring with receipts, plus context drift), and `ctx-clean ui` (local web UI, read-only) work; cleanup actions are being built next. Commands marked *planned* don't exist yet.
+> **Status: early development (pre-alpha).** `ctx-clean scan` (token report), `ctx-clean check` (noise scoring with receipts, plus context drift), and `ctx-clean ui` (local web dashboard with safe actions), and `ctx-clean ignore|archive|trash|restore` (reversible cleanup) work. Commands marked *planned* don't exist yet.
 
 ![ctx-clean treemap: tiles sized by tokens, colored by noise tier](docs/screenshots/treemap.png)
 
 ## Preview
 
-`ctx-clean ui` opens a local, read-only dashboard in your browser.
+`ctx-clean ui` opens a local dashboard in your browser.
 
 ### Overview
 
@@ -50,6 +50,20 @@ Core principles:
 - **Deterministic and local.** No LLM calls, no network, no data leaves your machine.
 - **Transparent receipts.** Every finding explains exactly why it was flagged.
 - **Reversible.** Ignore, archive, or move to trash. Never hard-delete.
+
+## Privacy and safety
+
+`ctx-clean` is a local tool and is designed so that **nothing about your repo leaves your machine**:
+
+- **No network calls.** The binary contains no HTTP client — there is no telemetry, no analytics, no update check, no LLM/API calls, and no upload of file names or contents. The only time it touches the network stack at all is the `ctx-clean ui` web server, which listens on `127.0.0.1` (your own machine) only.
+- **`scan` and `check` are read-only.** They never modify, move, or delete a file. The scanner reads file contents locally for two purposes only: estimating tokens and searching for file-name references. Secrets files like `.env` are additionally *protected* — they can never be flagged for cleanup.
+- **Only two external commands are run:** `git ls-files` and `git log` (read-only, to learn which files are tracked and when they last changed). No git command writes anything.
+- **Cleanup actions are opt-in and reversible.** Nothing is removed unless you explicitly run an action, every action supports `--dry-run`, and ignore/archive/trash operations are recorded in `.ctx-clean/manifest.json` so they can be undone with `ctx-clean restore`. There is no hard-delete action.
+- **Credentials are never a target.** `ctx-clean` does not look for, collect, or transmit secrets, keys, tokens, or credentials. Files that typically contain them (`.env*`, manifests, lockfiles, CI configs) are on the protected list.
+- **The web UI can't be reached by other machines or websites.** The server binds to `127.0.0.1`, requires a random per-session token exchanged for an `HttpOnly` cookie, rejects unexpected `Host`/`Origin` headers (DNS-rebinding and CSRF defenses), and only serves file previews for paths already in the report. See [`ctx-clean ui`](#ctx-clean-ui-path) for details.
+- **Dependencies are vetted.** Only releases at least 7 days old are used (see `AGENTS.md`), and `cargo audit`/`npm audit` run clean.
+
+You can verify the no-network claim yourself: run `ctx-clean scan` or `check` with your network disabled — everything works the same.
 
 ## Install
 
@@ -217,7 +231,7 @@ Files imported from `CLAUDE.md` with `@path` count as always-loaded too.
 
 ### `ctx-clean ui [PATH]`
 
-Starts a local web server and opens the dashboard in your browser: overview, a token treemap (tiles sized by tokens, colored by noise tier), findings with receipts, context drift, and file details with a preview. It is read-only for now; use **Rescan** after changing files.
+Starts a local web server and opens the dashboard in your browser: overview, a token treemap (tiles sized by tokens, colored by noise tier), findings with receipts, context drift, and file details with a preview, and a History view for undoing actions. Select findings to ignore, archive, or trash them; every action asks for confirmation and the server rescans automatically afterwards. A manual **Rescan** button is also available.
 
 | Option | Description |
 |---|---|
@@ -229,16 +243,47 @@ The server is built to be safe on a shared machine:
 
 - It listens on `127.0.0.1` only, never on your network.
 - The printed link contains a random one-time token that is exchanged for an `HttpOnly`, `SameSite=Strict` session cookie. Without it, the API refuses every request.
-- Requests with an unexpected `Host` header (DNS rebinding) or a cross-site `Origin` are rejected.
-- File previews are limited to files in the current report: no path traversal, no ignored files.
+- Requests with an unexpected `Host` header (DNS rebinding) or a cross-site `Origin` are rejected. Only `POST` requests can change anything.
+- File previews are limited to files in the current report: no path traversal, no ignored files. Action paths are validated to stay inside the repo.
+- Every action shows the exact change list before applying; nothing happens from a single click.
 - Press `Ctrl+C` to stop it; the token dies with the process.
+
+### `ctx-clean ignore|archive|trash <paths...>`
+
+The cleanup actions, ordered from mildest to strongest. All support `--dry-run` (prints the exact change list, touches nothing), ask for confirmation in a terminal (`--yes` skips), and are recorded in `.ctx-clean/manifest.json` so they can be undone.
+
+```text
+ctx-clean ignore plan.md scratch.py        # dry-run first: shows what would change
+ctx-clean ignore notes.md --agent cursor,claude --claude-target local
+ctx-clean archive docs/old-plan.md
+ctx-clean trash dump.csv
+ctx-clean restore --list                   # action history
+ctx-clean restore m18eefed86023073c        # undo one entry
+ctx-clean restore                          # undo everything not yet undone
+```
+
+| Action | What it does |
+|---|---|
+| `ignore` | Adds each path to every *detected* agent's exclusion mechanism. Files stay on disk — the agent just stops reading them as context. |
+| `archive` | Moves files into `.ctx-archive/` (auto-added to `.gitignore`). |
+| `trash` | Moves files to the OS trash (never a hard delete). |
+
+**Ignore targets** (auto-detected from files like `.cursor/`, `CLAUDE.md`, `.gemini/`; override with `--agent`):
+
+| Agent | Mechanism written |
+|---|---|
+| Cursor | `.cursorignore` (gitignore syntax) |
+| Aider | `.aiderignore` |
+| JetBrains AI | `.aiignore` |
+| Gemini CLI | `.geminiignore` |
+| Claude Code | `permissions.deny` `Read(...)` rules — Claude has **no** `.claudeignore`. `--claude-target local` (default) writes the personal `.claude/settings.local.json`; `shared` writes `.claude/settings.json`. |
+
+Restore removes exactly the lines/rules each action added, moves archives back, and restores trash entries via the OS trash on Linux and Windows (on macOS, restore from Trash manually). `.ctx-clean/` and `.ctx-archive/` are never scanned.
 
 ### Planned commands
 
 ```text
 ctx-clean tui             # terminal UI
-ctx-clean ignore|archive|trash <paths...> [--dry-run]
-ctx-clean restore
 ```
 
 ## Why this tech stack
@@ -249,7 +294,7 @@ ctx-clean restore
 - **Library + binary workspace.** All analysis lives in `ctx-clean-core`; the CLI, web UI, and TUI only render the same versioned JSON report, so they can't disagree.
 - **Local web UI embedded in the binary (Svelte 5 + Vite, served by `axum`).** A browser gives the best bird's-eye view (e.g. a token treemap, laid out with `d3-hierarchy`). The built UI (~30 KB gzipped JS) is embedded with `rust-embed`, so it's still a single download. Svelte was chosen for its small bundle size. The UI is dark-only to keep it simple.
 - **A terminal UI as well (ratatui),** for SSH and headless machines where a browser isn't available.
-- **Local-only server with real safeguards.** Because the UI will be able to move files, the server binds to `127.0.0.1` only, requires a random per-session token, checks `Host`/`Origin` headers, and sends a strict Content Security Policy. Session cookies are named per port, so two `ctx-clean ui` sessions don't log each other out.
+- **Local-only server with real safeguards.** Because the UI can move files, the server binds to `127.0.0.1` only, requires a random per-session token, checks `Host`/`Origin` headers, and sends a strict Content Security Policy. Session cookies are named per port, so two `ctx-clean ui` sessions don't log each other out.
 - **Per-agent ignore writers.** There is no universal "AI ignore" file. Cursor, Aider, JetBrains AI, and Gemini CLI use their own ignore files, and Claude Code has **no** `.claudeignore`: it uses `permissions.deny` `Read(...)` rules in `.claude/settings.json`. `ctx-clean` writes the right format for each agent it detects (for Claude, it asks and defaults to the personal `.claude/settings.local.json`).
 - **Deterministic scoring with conservative weights.** No single signal can mark a file "Safe to Clean"; it always takes at least two independent signals. Every rule has a stable ID shown in the receipt, and all weights live in one table (`crates/ctx-clean-core/src/rules.rs`).
 - **Language-agnostic reference search.** Instead of a parser per language, one Aho–Corasick pass looks for each file's name and common import spellings (`./stem`, `dir/stem`, `dir.stem`, `mod stem`, `import stem`). It's fast, works for any language, and errs on the side of "referenced" (safe direction).

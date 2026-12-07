@@ -236,3 +236,26 @@ fn python_imports_count_as_references() {
     assert_eq!(rules(f), ["noise.orphan.code", "value.recently_modified"]);
     assert_eq!((f.score, f.tier), (10, Tier::Healthy));
 }
+
+#[test]
+fn ignore_files_do_not_count_as_references() {
+    // Writing a path into an agent exclusion file (what `ctx-clean ignore` does)
+    // must not make the file "referenced".
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "src/main.py", "print('hi')\n");
+    write(root, "scratch_backup.py", "print('x')\n");
+    write(root, ".cursorignore", "scratch_backup.py\n");
+    write(
+        root,
+        ".claude/settings.local.json",
+        r#"{"permissions": {"deny": ["Read(./scratch_backup.py)"]}}"#,
+    );
+    let r = scan(root, &ScanOptions::default()).unwrap();
+    let f = file(&r, "scratch_backup.py");
+    assert!(
+        rules(f).contains(&"noise.orphan.code"),
+        "ignore-file mentions must not count as references: {:?}",
+        rules(f)
+    );
+}

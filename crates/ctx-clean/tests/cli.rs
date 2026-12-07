@@ -134,6 +134,95 @@ fn check_reports_drift() {
 }
 
 #[test]
+fn ignore_dry_run_and_apply() {
+    let dir = sample_dir();
+    fs::create_dir(dir.path().join(".cursor")).unwrap();
+    let root = dir.path().to_path_buf();
+    let dry = ctx_clean()
+        .args(["ignore", "main.py", "--root"])
+        .arg(&root)
+        .arg("--dry-run")
+        .output()
+        .unwrap();
+    assert!(dry.status.success());
+    let stdout = String::from_utf8(dry.stdout).unwrap();
+    assert!(stdout.contains("Dry run"), "{stdout}");
+    assert!(stdout.contains(".cursorignore"), "{stdout}");
+    assert!(!root.join(".cursorignore").exists());
+
+    // Without --yes on a non-terminal, the command refuses.
+    let out = ctx_clean()
+        .args(["ignore", "main.py", "--root"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!root.join(".cursorignore").exists());
+
+    let out = ctx_clean()
+        .args(["ignore", "main.py", "--root"])
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = fs::read_to_string(root.join(".cursorignore")).unwrap();
+    assert!(text.contains("main.py"));
+
+    // Manifest lists the entry, restore removes it.
+    let list = ctx_clean()
+        .args(["restore", "--list", "--root"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(list.stdout).unwrap();
+    assert!(stdout.contains("ignore"), "{stdout}");
+    let out = ctx_clean()
+        .args(["restore", "--root"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(!root.join(".cursorignore").exists());
+}
+
+#[test]
+fn archive_and_restore() {
+    let dir = sample_dir();
+    let root = dir.path().to_path_buf();
+    let out = ctx_clean()
+        .args(["archive", "main.py", "--root"])
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(!root.join("main.py").exists());
+    assert!(root.join(".ctx-archive/main.py").exists());
+    assert!(root.join(".gitignore").exists());
+
+    let out = ctx_clean()
+        .args(["restore", "--root"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(root.join("main.py").exists());
+}
+
+#[test]
+fn action_missing_file_fails() {
+    let dir = sample_dir();
+    let out = ctx_clean()
+        .args(["archive", "nope.txt", "--root"])
+        .arg(dir.path())
+        .arg("--yes")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
 fn scan_missing_path_fails() {
     let out = ctx_clean()
         .args(["scan", "/definitely/not/here"])

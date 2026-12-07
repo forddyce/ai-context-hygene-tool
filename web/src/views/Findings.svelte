@@ -1,9 +1,11 @@
 <script lang="ts">
   import Receipt from '../components/Receipt.svelte'
   import TierBadge from '../components/TierBadge.svelte'
+  import ActionDialog from '../components/ActionDialog.svelte'
   import { approx, kindLabels, thousands } from '../lib/format'
   import { fileHref, href } from '../lib/router.svelte'
-  import type { FileKind, Report } from '../lib/types'
+  import { app } from '../lib/state.svelte'
+  import type { ActionKind, ActionResult, FileKind, Report } from '../lib/types'
 
   let { report, params }: { report: Report; params: URLSearchParams } = $props()
 
@@ -29,6 +31,37 @@
       .sort((a, b) => b.score - a.score || b.tokens - a.tokens || a.path.localeCompare(b.path))
   })
   const shownTokens = $derived(findings.reduce((sum, f) => sum + f.tokens, 0))
+
+  // --- selection + actions ---
+  let selected = $state(new Set<string>())
+  let dialog: ActionDialog
+  let dialogAction = $state<ActionKind>('ignore')
+  let dialogPaths = $state<string[]>([])
+
+  // Drop selected paths that no longer exist after a rescan/action.
+  $effect(() => {
+    const live = new Set(report.files.map((f) => f.path))
+    const next = new Set([...selected].filter((p) => live.has(p)))
+    if (next.size !== selected.size) selected = next
+  })
+
+  function toggle(path: string, checked: boolean) {
+    const next = new Set(selected)
+    if (checked) next.add(path)
+    else next.delete(path)
+    selected = next
+  }
+
+  function openDialog(a: ActionKind) {
+    dialogAction = a
+    dialogPaths = [...selected].sort()
+    dialog.open()
+  }
+
+  function applied(result: ActionResult) {
+    app.report = result.report
+    selected = new Set()
+  }
 
   function go(next: { tier?: string; kind?: string }) {
     location.hash = href('findings', { tier: next.tier ?? tier, kind: next.kind ?? kind })
@@ -73,6 +106,21 @@
     {#each findings as f, i (f.path)}
       <li class="card finding" class:deferred={i >= 12}>
         <div class="head">
+          {#if f.protected}
+            <span
+              class="pick disabled"
+              title="Protected: {f.protected}"
+              aria-label="{f.path} is protected and cannot be selected">—</span
+            >
+          {:else}
+            <input
+              class="pick"
+              type="checkbox"
+              checked={selected.has(f.path)}
+              onchange={(e) => toggle(f.path, e.currentTarget.checked)}
+              aria-label="Select {f.path}"
+            />
+          {/if}
           <a class="path mono" href={fileHref(f.path)}>{f.path}</a>
           <span class="muted">{approx(f.tokens)} tokens · {kindLabels[f.kind]}</span>
           <TierBadge tier={f.tier} score={f.score} />
@@ -82,6 +130,24 @@
     {/each}
   </ol>
 {/if}
+
+{#if selected.size > 0}
+  <div class="action-bar" role="region" aria-label="Actions for selected files">
+    <span>{selected.size} selected</span>
+    <button type="button" onclick={() => openDialog('ignore')}>Hide from agents</button>
+    <button type="button" onclick={() => openDialog('archive')}>Archive</button>
+    <button type="button" class="danger" onclick={() => openDialog('trash')}>Trash</button>
+    <button type="button" class="clear" onclick={() => (selected = new Set())}>Clear</button>
+  </div>
+{/if}
+
+<ActionDialog
+  bind:this={dialog}
+  action={dialogAction}
+  paths={dialogPaths}
+  onapplied={applied}
+  onclose={() => {}}
+/>
 
 <style>
   .title {
@@ -151,6 +217,53 @@
   }
 
   .head :global(.badge) {
+    margin-inline-start: auto;
+  }
+
+  .pick {
+    align-self: center;
+    inline-size: 1rem;
+    block-size: 1rem;
+    accent-color: var(--accent);
+  }
+
+  .pick.disabled {
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .action-bar {
+    position: sticky;
+    inset-block-end: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-start: 1rem;
+    padding: 0.6rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+
+  .action-bar span {
+    font-size: 0.875rem;
+    margin-inline-end: 0.5rem;
+  }
+
+  .action-bar button {
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .action-bar .danger {
+    border-color: var(--safe-strong);
+    color: var(--safe-strong);
+  }
+
+  .action-bar .clear {
     margin-inline-start: auto;
   }
 </style>

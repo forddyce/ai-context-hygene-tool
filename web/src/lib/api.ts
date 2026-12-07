@@ -1,4 +1,14 @@
-import type { FilePreview, Report } from './types'
+import type {
+  ActionKind,
+  ActionOutcome,
+  ActionResult,
+  AgentKind,
+  ClaudeTarget,
+  FilePreview,
+  Manifest,
+  Report,
+  RestoreResult,
+} from './types'
 
 export class ApiError extends Error {
   constructor(
@@ -23,3 +33,26 @@ export const rescan = () => request<Report>('/api/rescan', { method: 'POST' })
 
 export const fetchFile = (path: string) =>
   request<FilePreview>(`/api/file?path=${encodeURIComponent(path)}`)
+
+export interface ActionBody {
+  action: ActionKind
+  paths: string[]
+  agents?: AgentKind[]
+  claude_target?: ClaudeTarget
+}
+
+const post = <T>(url: string, body: unknown) =>
+  request<T>(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+export const previewAction = (body: ActionBody) =>
+  post<ActionOutcome>('/api/actions/preview', body)
+
+export const applyAction = (body: ActionBody) => post<ActionResult>('/api/actions/apply', body)
+
+export const fetchManifest = () => request<Manifest>('/api/manifest')
+
+export const restore = (id: string | null) => post<RestoreResult>('/api/restore', { id })

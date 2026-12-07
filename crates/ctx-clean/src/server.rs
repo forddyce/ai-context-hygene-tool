@@ -19,7 +19,9 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ctx_clean_core::{Report, ScanOptions, scan};
+use ctx_clean_core::{
+    ActionKind, ActionRequest, AgentKind, ClaudeTarget, Report, ScanOptions, actions, scan,
+};
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 
@@ -261,6 +263,92 @@ async fn get_file(State(state): State<Shared>, Query(q): Query<FileQuery>) -> Re
     }
 }
 
+#[derive(Deserialize)]
+struct ActionBody {
+    action: ActionKind,
+    paths: Vec<String>,
+    agents: Option<Vec<AgentKind>>,
+    claude_target: Option<ClaudeTarget>,
+}
+
+impl ActionBody {
+    fn request(self, dry_run: bool) -> ActionRequest {
+        ActionRequest {
+            action: self.action,
+            paths: self.paths,
+            agents: self.agents,
+            claude_target: self.claude_target.unwrap_or_default(),
+            dry_run,
+        }
+    }
+}
+
+fn action_error(e: anyhow::Error) -> Response {
+    (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response()
+}
+
+/// Dry-run an action: returns the exact change list, touches nothing.
+async fn action_preview(State(state): State<Shared>, Json(body): Json<ActionBody>) -> Response {
+    match actions::run_action(&state.root, &body.request(true)) {
+        Ok(outcome) => Json(outcome).into_response(),
+        Err(e) => action_error(e),
+    }
+}
+
+/// Apply an action, then rescan automatically. Returns the outcome plus the new report.
+async fn action_apply(State(state): State<Shared>, Json(body): Json<ActionBody>) -> Response {
+    let (root, opts) = (state.root.clone(), state.opts.clone());
+    let result = tokio::task::spawn_blocking(move || {
+        let outcome = actions::run_action(&root, &body.request(false))?;
+        let report = scan(&root, &opts)?;
+        Ok::<_, anyhow::Error>((outcome, report))
+    })
+    .await;
+    match result {
+        Ok(Ok((outcome, report))) => {
+            let report = Arc::new(report);
+            *state.report.write().expect("report lock poisoned") = report.clone();
+            Json(serde_json::json!({ "outcome": outcome, "report": report.as_ref() }))
+                .into_response()
+        }
+        Ok(Err(e)) => action_error(e),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+async fn get_manifest(State(state): State<Shared>) -> Response {
+    match actions::list_manifest(&state.root) {
+        Ok(m) => Json(m).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct RestoreBody {
+    id: Option<String>,
+}
+
+/// Undo a manifest entry (all remaining when `id` is null), then rescan.
+async fn do_restore(State(state): State<Shared>, Json(body): Json<RestoreBody>) -> Response {
+    let (root, opts) = (state.root.clone(), state.opts.clone());
+    let result = tokio::task::spawn_blocking(move || {
+        let outcome = actions::restore(&root, body.id.as_deref())?;
+        let report = scan(&root, &opts)?;
+        Ok::<_, anyhow::Error>((outcome, report))
+    })
+    .await;
+    match result {
+        Ok(Ok((outcome, report))) => {
+            let report = Arc::new(report);
+            *state.report.write().expect("report lock poisoned") = report.clone();
+            Json(serde_json::json!({ "outcome": outcome, "report": report.as_ref() }))
+                .into_response()
+        }
+        Ok(Err(e)) => action_error(e),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 async fn assets(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -296,6 +384,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/report", get(get_report))
         .route("/api/rescan", post(rescan))
         .route("/api/file", get(get_file))
+        .route("/api/actions/preview", post(action_preview))
+        .route("/api/actions/apply", post(action_apply))
+        .route("/api/manifest", get(get_manifest))
+        .route("/api/restore", post(do_restore))
         .fallback(assets)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
@@ -489,6 +581,73 @@ mod tests {
         let (status, _, body) = send(&app, ok).await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("\"schema_version\""));
+    }
+
+    async fn send_json(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        body: &str,
+    ) -> (StatusCode, HeaderMap, String) {
+        let r = authed(method, uri)
+            .header(header::ORIGIN, format!("http://127.0.0.1:{PORT}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = app.clone().oneshot(r).await.unwrap();
+        let (status, headers) = (res.status(), res.headers().clone());
+        let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            headers,
+            String::from_utf8_lossy(&bytes).into_owned(),
+        )
+    }
+
+    #[tokio::test]
+    async fn action_preview_and_apply() {
+        let (dir, app) = app();
+        std::fs::create_dir(dir.path().join(".cursor")).unwrap();
+        let body = r#"{"action":"ignore","paths":["notes.md"],"agents":["cursor"]}"#;
+
+        // Preview changes nothing.
+        let (status, _, text) = send_json(&app, Method::POST, "/api/actions/preview", body).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(text.contains(".cursorignore"));
+        assert!(!dir.path().join(".cursorignore").exists());
+
+        // Apply writes the file and returns a fresh report.
+        let (status, _, text) = send_json(&app, Method::POST, "/api/actions/apply", body).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert!(text.contains("\"entry_id\":\"m"));
+        assert!(text.contains("\"report\""));
+        assert!(dir.path().join(".cursorignore").exists());
+
+        // Traversal is rejected.
+        let (status, _, _) = send_json(
+            &app,
+            Method::POST,
+            "/api/actions/apply",
+            r#"{"action":"archive","paths":["../x.md"]}"#,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn manifest_and_restore() {
+        let (dir, app) = app();
+        let body = r#"{"action":"archive","paths":["notes.md"]}"#;
+        send_json(&app, Method::POST, "/api/actions/apply", body).await;
+        assert!(!dir.path().join("notes.md").exists());
+
+        let (status, _, text) = send(&app, authed(Method::GET, "/api/manifest")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(text.contains("\"action\":\"archive\""));
+
+        let (status, _, _) = send_json(&app, Method::POST, "/api/restore", "{}").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(dir.path().join("notes.md").exists());
     }
 
     #[test]

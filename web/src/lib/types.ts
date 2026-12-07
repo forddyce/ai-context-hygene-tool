@@ -93,3 +93,57 @@ export interface FilePreview {
   content: string
   truncated: boolean
 }
+
+// Action types mirror crates/ctx-clean-core/src/actions.rs.
+
+export type ActionKind = 'ignore' | 'archive' | 'trash'
+export type AgentKind = 'cursor' | 'aider' | 'jetbrains' | 'gemini' | 'claude'
+export type ClaudeTarget = 'local' | 'shared'
+
+export interface PlannedChange {
+  file: string
+  detail: string
+}
+
+export interface ActionOutcome {
+  dry_run: boolean
+  changes: PlannedChange[]
+  warnings: string[]
+  entry_id: string | null
+}
+
+export interface ActionResult {
+  outcome: ActionOutcome
+  report: Report
+}
+
+export interface ManifestItem {
+  path: string
+  target: string | null
+  rule: string | null
+  agent: AgentKind | null
+}
+
+export interface ManifestEntry {
+  id: string
+  time: number
+  action: ActionKind
+  items: ManifestItem[]
+  undone: boolean
+  undone_time: number | null
+}
+
+export interface Manifest {
+  version: number
+  entries: ManifestEntry[]
+}
+
+export interface RestoreOutcome {
+  restored: string[]
+  warnings: string[]
+}
+
+export interface RestoreResult {
+  outcome: RestoreOutcome
+  report: Report
+}

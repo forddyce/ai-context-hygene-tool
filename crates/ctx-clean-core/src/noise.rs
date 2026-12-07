@@ -85,6 +85,11 @@ fn find_references(files: &[Scanned]) -> References {
     let ac = AhoCorasick::new(&patterns).expect("plain string patterns are valid");
 
     for (j, referrer) in files.iter().enumerate() {
+        // Ignore files and Claude deny-rule settings only list paths to hide; a
+        // file name in them is not a reference to that file.
+        if rules::is_agent_exclusion_file(&referrer.record.path) {
+            continue;
+        }
         let Some(content) = &referrer.content else {
             continue;
         };
