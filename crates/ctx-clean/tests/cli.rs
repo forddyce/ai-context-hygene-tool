@@ -6,6 +6,29 @@ fn ctx_clean() -> Command {
 }
 
 #[test]
+fn tui_requires_interactive_terminal() {
+    let out = ctx_clean().arg("tui").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("requires an interactive terminal")
+    );
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn tui_help_lists_scan_options() {
+    let out = ctx_clean().args(["tui", "--help"]).output().unwrap();
+    assert!(out.status.success());
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains("--include-ignored")
+    );
+}
+
+#[test]
 fn prints_version() {
     let out = ctx_clean().arg("--version").output().unwrap();
     assert!(out.status.success());

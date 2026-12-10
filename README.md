@@ -6,7 +6,7 @@
 
 **Find AI slop in your repo: token-heavy noise, stale docs, and context drift.**
 
-> **Status: early development (pre-alpha).** `ctx-clean scan` (token report), `ctx-clean check` (noise scoring with receipts, plus context drift), and `ctx-clean ui` (local web dashboard with safe actions), and `ctx-clean ignore|archive|trash|restore` (reversible cleanup) work. Commands marked *planned* don't exist yet.
+> **Status: early development (pre-alpha).** `ctx-clean scan` (token report), `ctx-clean check` (noise scoring with receipts, plus context drift), `ctx-clean ui` (local web dashboard), `ctx-clean tui` (terminal interface), and `ctx-clean ignore|archive|trash|restore` (reversible cleanup) work. First release pending.
 
 ![ctx-clean treemap: tiles sized by tokens, colored by noise tier](docs/screenshots/treemap.png)
 
@@ -280,11 +280,27 @@ ctx-clean restore                          # undo everything not yet undone
 
 Restore removes exactly the lines/rules each action added, moves archives back, and restores trash entries via the OS trash on Linux and Windows (on macOS, restore from Trash manually). `.ctx-clean/` and `.ctx-archive/` are never scanned.
 
-### Planned commands
+### `ctx-clean tui [PATH]`
 
-```text
-ctx-clean tui             # terminal UI
-```
+Opens a keyboard-driven terminal interface, including over SSH. Requires an interactive terminal for both input and output; use `scan`/`check` for pipes or CI. Supports `--include-ignored` and needs no browser or Node.js.
+
+The header shows total and always-loaded tokens. **Findings** lists flagged files, **Files** includes all scanned files, **Drift** explains stale instructions, and **History** lists cleanup actions, newest first. The details pane shows the selected file's scoring receipt or the selected drift/history entry.
+
+| Key | Action |
+|---|---|
+| `Tab` | Cycle Findings, Files, Drift, History |
+| `↑`/`↓` or `k`/`j` | Navigate entries |
+| `PageUp` / `PageDown` | Scroll details (or the action preview) |
+| `Space` | Toggle file selection; protected files cannot be selected |
+| `i` / `a` / `t` | Preview ignore / archive / trash for selected files |
+| `c` | Toggle Claude local/shared settings target (default: local) |
+| `u` | Preview restoring the highlighted History entry |
+| `y` | Apply only while a preview is open; Enter does not confirm |
+| `n` / `Esc` | Cancel an open preview without changes |
+| `r` | Rescan manually and clear selections |
+| `q` / `Ctrl+C` | Quit (`q` cancels an open preview first) |
+
+Selections persist between views. Ignore uses auto-detected agents; choose specific agents with the CLI's `--agent` option. Cleanup previews show proposed changes and warnings; restore confirmations list the recorded affected paths. Actions reuse the same core safety checks as the CLI/web UI and rescan afterwards, including after errors to reflect any partial changes. No background watching or automatic cleanup occurs. On macOS, restoring trashed files may require the OS Trash interface.
 
 ## Why this tech stack
 

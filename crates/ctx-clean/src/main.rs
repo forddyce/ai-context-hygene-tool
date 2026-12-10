@@ -1,5 +1,6 @@
 mod render;
 mod server;
+mod tui;
 
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
@@ -125,6 +126,13 @@ enum Command {
         #[arg(long, value_enum)]
         fail_on: Vec<FailOn>,
     },
+    #[command(about = "Browse findings, receipts, and safe actions in an interactive terminal")]
+    Tui {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long)]
+        include_ignored: bool,
+    },
     /// Open the local web UI (served on 127.0.0.1 only) for a bird's-eye view.
     Ui {
         /// Directory to scan.
@@ -226,9 +234,18 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
+    if let Command::Tui {
+        path,
+        include_ignored,
+    } = cli.command
+    {
+        tui::run(&path, ScanOptions { include_ignored })?;
+        return Ok(ExitCode::SUCCESS);
+    }
+
     let mut out = io::stdout().lock();
     match cli.command {
-        Command::Ui { .. } => unreachable!("handled above"),
+        Command::Ui { .. } | Command::Tui { .. } => unreachable!("handled above"),
         Command::Scan { args, top } => {
             let report = report(&args)?;
             if args.json {
