@@ -1,7 +1,6 @@
 //! Integration tests for safe actions: ignore, archive, trash (dry-run), restore.
 
 use std::fs;
-use std::path::Path;
 
 use ctx_clean_core::{ActionKind, ActionRequest, AgentKind, ClaudeTarget, actions, detect_agents};
 
@@ -260,9 +259,10 @@ fn ignore_via_absolute_path_inside_root() {
 #[test]
 fn path_outside_root_rejected() {
     let dir = repo();
-    let abs = Path::new("/tmp").join("definitely-outside-ctxclean.txt");
+    let outside = tempfile::tempdir().unwrap();
+    let abs = outside.path().join("outside.txt");
     fs::write(&abs, "x").unwrap();
     let r = req(ActionKind::Archive, &[abs.to_str().unwrap()], false);
     assert!(actions::run_action(dir.path(), &r).is_err());
-    fs::remove_file(&abs).ok();
+    assert_eq!(fs::read_to_string(&abs).unwrap(), "x");
 }
