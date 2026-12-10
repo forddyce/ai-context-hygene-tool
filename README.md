@@ -38,6 +38,24 @@ Metadata, receipt, drift findings, and a preview with the flagged line highlight
 
 ![File detail: metadata, receipt, drift findings, preview with the line highlighted](docs/screenshots/file.png)
 
+### Terminal UI: findings and receipts
+
+`ctx-clean tui` brings findings, scoring receipts, drift, and safe actions to your terminal, including over SSH. These terminal captures use a synthetic demo repository, not private project contents.
+
+![Terminal UI: flagged files with a scoring receipt and token totals](docs/screenshots/tui-findings.png)
+
+### Terminal UI: cleanup preview
+
+Review the selected paths and proposed changes before explicitly confirming an action. This archive preview was cancelled; no files were moved.
+
+![Terminal UI: archive preview showing the target path and proposed ignore changes before confirmation](docs/screenshots/tui-action-preview.png)
+
+### Terminal UI: context drift
+
+Browse dead paths, stale commands, and outdated stack claims with the affected file and line number.
+
+![Terminal UI: context drift findings with the selected missing path explained](docs/screenshots/tui-drift.png)
+
 ## Why
 
 AI-assisted development (Cursor, Claude Code, Codex, Aider, …) leaves sprawl behind: orphaned scripts, outdated plans and specs, scratch files, backups, and instruction files that no longer match the code.
