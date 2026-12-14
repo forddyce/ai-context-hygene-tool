@@ -6,6 +6,7 @@
   import Treemap from './views/Treemap.svelte'
   import Findings from './views/Findings.svelte'
   import Drift from './views/Drift.svelte'
+  import Deps from './views/Deps.svelte'
   import FileDetail from './views/FileDetail.svelte'
   import History from './views/History.svelte'
 
@@ -14,6 +15,7 @@
     { view: 'treemap', label: 'Treemap' },
     { view: 'findings', label: 'Findings' },
     { view: 'drift', label: 'Drift' },
+    { view: 'deps', label: 'Deps' },
     { view: 'history', label: 'History' },
   ]
 
@@ -24,6 +26,7 @@
       ? {
           findings: app.report.tiers.safe_files + app.report.tiers.review_files,
           drift: app.report.drift.length,
+          deps: app.report.deps.length,
         }
       : null,
   )
@@ -43,6 +46,7 @@
               {item.label}
               {#if item.view === 'findings' && counts}<span class="count">{counts.findings}</span>{/if}
               {#if item.view === 'drift' && counts}<span class="count">{counts.drift}</span>{/if}
+              {#if item.view === 'deps' && counts}<span class="count">{counts.deps}</span>{/if}
             </a>
           </li>
         {/each}
@@ -81,6 +85,8 @@
       <Findings report={app.report} params={route.params} />
     {:else if route.view === 'drift'}
       <Drift report={app.report} />
+    {:else if route.view === 'deps'}
+      <Deps report={app.report} />
     {:else if route.view === 'history'}
       <History />
     {:else if route.view === 'file'}

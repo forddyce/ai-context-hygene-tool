@@ -167,6 +167,8 @@ pub struct Report {
     pub files: Vec<FileRecord>,
     /// Context drift findings, sorted by path and line.
     pub drift: Vec<DriftFinding>,
+    /// Dependency hygiene findings (advisory, no score).
+    pub deps: Vec<crate::deps::DepFinding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

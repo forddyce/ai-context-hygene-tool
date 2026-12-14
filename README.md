@@ -189,7 +189,7 @@ Scores every file for noise and prints the flagged ones with a **scoring receipt
 |---|---|
 | `--include-ignored` | Also scan files excluded by `.gitignore` |
 | `--json` | Print the full report as JSON (every file's score, tier, and receipt) |
-| `--fail-on safe\|review\|drift` | Exit with code 1 if any file reaches that tier, or (`drift`) if there are drift findings. Can be repeated. |
+| `--fail-on safe\|review\|drift\|deps` | Exit with code 1 if any file reaches that tier, or (`drift`/`deps`) if there are drift or dependency findings. Can be repeated. |
 
 Example:
 
@@ -247,9 +247,29 @@ CLAUDE.md:6  `npm run test:e2e`: no package.json defines a "test:e2e" script
 
 Files imported from `CLAUDE.md` with `@path` count as always-loaded too.
 
+#### Dependency hygiene
+
+`check` also cross-references the dependencies declared in your manifests with what your code actually imports — fully offline, against the repo's own files:
+
+```text
+totally-undeclared  imported by 1 file(s) but not declared in any package.json
+  └─ deps.undeclared
+dayjs  declared in package.json but no JS/TS file imports it
+  └─ deps.unused
+```
+
+| Rule | What it catches |
+|---|---|
+| `deps.undeclared` | A package imported in JS/TS or Python code that no manifest declares — a common AI hallucination symptom that breaks at install/runtime |
+| `deps.unused` | A dependency declared in `package.json`, `pyproject.toml`, or `requirements*.txt` that nothing imports |
+
+Supported ecosystems: JS/TS (`package.json`, including `devDependencies` and workspace package names) and Python (`pyproject.toml`, `requirements*.txt`, with a dist-name → module-name mapping for cases like `scikit-learn` → `sklearn` and `python-dotenv` → `dotenv`). Node built-ins, Python stdlib, relative imports, and local modules are ignored. `@types/*` packages count as used when their runtime package is imported.
+
+These findings are **advisory only**: config-driven plugins, peer packages, and tools invoked via scripts may be listed even though they are in use. The same import graph also improves `noise.orphan.*` detection — a file imported by another file is never flagged as orphaned.
+
 ### `ctx-clean ui [PATH]`
 
-Starts a local web server and opens the dashboard in your browser: overview, a token treemap (tiles sized by tokens, colored by noise tier), findings with receipts, context drift, and file details with a preview, and a History view for undoing actions. Select findings to ignore, archive, or trash them; every action asks for confirmation and the server rescans automatically afterwards. A manual **Rescan** button is also available.
+Starts a local web server and opens the dashboard in your browser: overview, a token treemap (tiles sized by tokens, colored by noise tier), findings with receipts, dependency hygiene, context drift, and file details with a preview, and a History view for undoing actions. Select findings to ignore, archive, or trash them; every action asks for confirmation and the server rescans automatically afterwards. A manual **Rescan** button is also available.
 
 | Option | Description |
 |---|---|
@@ -302,11 +322,11 @@ Restore removes exactly the lines/rules each action added, moves archives back, 
 
 Opens a keyboard-driven terminal interface, including over SSH. Requires an interactive terminal for both input and output; use `scan`/`check` for pipes or CI. Supports `--include-ignored` and needs no browser or Node.js.
 
-The header shows total and always-loaded tokens. **Findings** lists flagged files, **Files** includes all scanned files, **Drift** explains stale instructions, and **History** lists cleanup actions, newest first. The details pane shows the selected file's scoring receipt or the selected drift/history entry.
+The header shows total and always-loaded tokens. **Findings** lists flagged files, **Files** includes all scanned files, **Deps** lists dependency hygiene findings, **Drift** explains stale instructions, and **History** lists cleanup actions, newest first. The details pane shows the selected file's scoring receipt or the selected dep/drift/history entry.
 
 | Key | Action |
 |---|---|
-| `Tab` | Cycle Findings, Files, Drift, History |
+| `Tab` | Cycle Findings, Files, Deps, Drift, History |
 | `↑`/`↓` or `k`/`j` | Navigate entries |
 | `PageUp` / `PageDown` | Scroll details (or the action preview) |
 | `Space` | Toggle file selection; protected files cannot be selected |

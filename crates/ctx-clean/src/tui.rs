@@ -14,6 +14,7 @@ use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wra
 enum View {
     Findings,
     Files,
+    Deps,
     Drift,
     History,
 }
@@ -22,7 +23,8 @@ impl View {
     fn next(self) -> Self {
         match self {
             Self::Findings => Self::Files,
-            Self::Files => Self::Drift,
+            Self::Files => Self::Deps,
+            Self::Deps => Self::Drift,
             Self::Drift => Self::History,
             Self::History => Self::Findings,
         }
@@ -92,6 +94,7 @@ impl App {
     fn len(&self) -> usize {
         match self.view {
             View::Findings | View::Files => self.files().len(),
+            View::Deps => self.report.deps.len(),
             View::Drift => self.report.drift.len(),
             View::History => self.history.entries.len(),
         }
@@ -312,6 +315,29 @@ impl App {
                 }
                 text
             }
+            View::Deps => self
+                .report
+                .deps
+                .get(self.cursor)
+                .map(|d| {
+                    let mut text = format!("{}\n{}\n\n{}", d.package, d.rule, d.message);
+                    if let Some(m) = &d.manifest {
+                        text.push_str(&format!("\nManifest: {m}"));
+                    }
+                    if !d.imported_by.is_empty() {
+                        text.push_str("\n\nImported by:\n");
+                        for f in &d.imported_by {
+                            text.push_str(&format!("{f}\n"));
+                        }
+                    }
+                    text.push_str(
+                        "\nAdvisory only — config-driven plugins and script-invoked tools may appear unused.",
+                    );
+                    text
+                })
+                .unwrap_or_else(|| {
+                    "No dependency findings.\n\nUndeclared imports and declared-but-unimported packages are checked offline against the repo's own manifests.".into()
+                }),
             View::Drift => self
                 .report
                 .drift
@@ -361,7 +387,7 @@ impl App {
         ])
         .split(frame.area());
         let header = format!(
-            "ctx-clean | {}\n{} files | ~{} tokens | always-loaded ~{} | selected {} | Claude {:?}\n{}Findings  {}Files  {}Drift  {}History",
+            "ctx-clean | {}\n{} files | ~{} tokens | always-loaded ~{} | selected {} | Claude {:?}\n{}Findings  {}Files  {}Deps  {}Drift  {}History",
             clean(&self.report.root),
             self.report.totals.files,
             self.report.totals.tokens,
@@ -374,6 +400,7 @@ impl App {
                 " "
             },
             if self.view == View::Files { ">" } else { " " },
+            if self.view == View::Deps { ">" } else { " " },
             if self.view == View::Drift { ">" } else { " " },
             if self.view == View::History { ">" } else { " " }
         );
@@ -430,6 +457,12 @@ impl App {
                             }
                         )))
                     })
+                    .collect(),
+                View::Deps => self
+                    .report
+                    .deps
+                    .iter()
+                    .map(|d| ListItem::new(clean(&format!("{} {}", d.rule, d.package))))
                     .collect(),
                 View::Drift => self
                     .report
@@ -618,7 +651,13 @@ mod tests {
         let (_root, mut app) = app();
         for (width, height) in [(120, 30), (60, 20), (10, 5)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            for view in [View::Findings, View::Files, View::Drift, View::History] {
+            for view in [
+                View::Findings,
+                View::Files,
+                View::Deps,
+                View::Drift,
+                View::History,
+            ] {
                 app.view = view;
                 terminal.draw(|frame| app.draw(frame)).unwrap();
             }

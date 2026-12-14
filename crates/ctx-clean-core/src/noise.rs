@@ -143,8 +143,13 @@ fn ago_text(days: i64) -> String {
 }
 
 /// Score every file in place. `files` must be sorted by path (duplicates point at the
-/// first copy in path order).
-pub(crate) fn score(files: &mut [Scanned], git: Option<&GitSummary>, now: i64) {
+/// first copy in path order). `edges` marks files resolved by real import statements.
+pub(crate) fn score(
+    files: &mut [Scanned],
+    git: Option<&GitSummary>,
+    now: i64,
+    edges: &crate::deps::ImportEdges,
+) {
     for f in files.iter_mut() {
         f.record.protected = rules::protection(&f.record.path, f.record.kind).map(str::to_string);
     }
@@ -167,7 +172,7 @@ pub(crate) fn score(files: &mut [Scanned], git: Option<&GitSummary>, now: i64) {
         let name = file_name(&rec.path);
         let mut hits: Vec<(Rule, String)> = Vec::new();
 
-        if !refs.referenced[i] {
+        if !refs.referenced[i] && !edges.imported[i] {
             match rec.kind {
                 FileKind::Docs => hits.push((
                     rules::ORPHAN_DOC,

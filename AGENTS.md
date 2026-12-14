@@ -4,7 +4,7 @@ Project: `ctx-clean`, a Rust CLI (+ embedded Svelte web UI) that analyzes repos 
 
 ## Layout
 - `crates/ctx-clean-core`: library, all analysis/actions (`actions.rs` = plan/apply/restore + `.ctx-clean/manifest.json`).
-- `crates/ctx-clean`: binary (CLI, web server, ratatui TUI in `src/tui.rs`).
+- `crates/ctx-clean`: binary (CLI, web server, ratatui TUI in `crates/ctx-clean/src/tui.rs`).
 - `web/`: Svelte 5 + Vite + TS. Builds into `crates/ctx-clean/web-dist/` (gitignored).
 
 ## Setup

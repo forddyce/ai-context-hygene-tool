@@ -5,6 +5,7 @@
 
 pub mod actions;
 pub mod classify;
+mod deps;
 mod drift;
 pub mod fmt;
 pub mod git;
@@ -17,6 +18,7 @@ pub use actions::{
     ActionKind, ActionOutcome, ActionRequest, AgentKind, ClaudeTarget, Manifest, ManifestEntry,
     PlannedChange, RestoreOutcome, detect_agents,
 };
+pub use deps::DepFinding;
 pub use model::{DriftFinding, FileKind, FileRecord, Report, Tier};
 pub use scan::{ScanOptions, scan};
 

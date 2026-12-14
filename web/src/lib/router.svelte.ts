@@ -1,9 +1,9 @@
 // Minimal hash router: `#/view?key=value`. Hash routing needs no server support, so the
 // embedded server only has to serve index.html.
 
-export type View = 'overview' | 'treemap' | 'findings' | 'drift' | 'file' | 'history'
+export type View = 'overview' | 'treemap' | 'findings' | 'drift' | 'deps' | 'file' | 'history'
 
-const VIEWS: View[] = ['overview', 'treemap', 'findings', 'drift', 'file', 'history']
+const VIEWS: View[] = ['overview', 'treemap', 'findings', 'drift', 'deps', 'file', 'history']
 
 function parse(): { view: View; params: URLSearchParams } {
   const raw = location.hash.slice(1) || '/'

@@ -106,6 +106,8 @@ enum FailOn {
     Review,
     /// Fail if there are any context drift findings.
     Drift,
+    /// Fail if there are any dependency hygiene findings.
+    Deps,
 }
 
 #[derive(Subcommand)]
@@ -265,6 +267,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 FailOn::Safe => !report.findings(Tier::Safe).is_empty(),
                 FailOn::Review => !report.findings(Tier::Review).is_empty(),
                 FailOn::Drift => !report.drift.is_empty(),
+                FailOn::Deps => !report.deps.is_empty(),
             });
             if failed {
                 return Ok(ExitCode::from(1));

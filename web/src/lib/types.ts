@@ -74,6 +74,14 @@ export interface DriftFinding {
   message: string
 }
 
+export interface DepFinding {
+  rule: string
+  package: string
+  manifest: string | null
+  imported_by: string[]
+  message: string
+}
+
 export interface Report {
   schema_version: number
   tool_version: string
@@ -86,6 +94,7 @@ export interface Report {
   by_kind: KindSummary[]
   files: FileRecord[]
   drift: DriftFinding[]
+  deps: DepFinding[]
 }
 
 export interface FilePreview {

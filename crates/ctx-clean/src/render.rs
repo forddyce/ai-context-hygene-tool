@@ -203,6 +203,12 @@ pub fn check_summary(out: &mut impl Write, r: &Report) -> io::Result<()> {
         "Context drift",
         plural(r.drift.len() as u64, "finding")
     )?;
+    writeln!(
+        out,
+        "  {:<15}{}",
+        "Dependencies",
+        plural(r.deps.len() as u64, "finding")
+    )?;
     if r.git.is_none() {
         writeln!(
             out,
@@ -239,7 +245,19 @@ pub fn check_summary(out: &mut impl Write, r: &Report) -> io::Result<()> {
             writeln!(out, "  └─ {}", d.rule)?;
         }
     }
-    if t.safe_files + t.review_files == 0 && r.drift.is_empty() {
+    if !r.deps.is_empty() {
+        writeln!(out)?;
+        writeln!(out, "DEPENDENCY HYGIENE")?;
+        writeln!(out)?;
+        for d in &r.deps {
+            writeln!(out, "{d_name}  {}", d.message, d_name = d.package)?;
+            writeln!(out, "  └─ {}", d.rule)?;
+            for f in &d.imported_by {
+                writeln!(out, "    imported by {f}")?;
+            }
+        }
+    }
+    if t.safe_files + t.review_files == 0 && r.drift.is_empty() && r.deps.is_empty() {
         writeln!(out)?;
         writeln!(out, "No files flagged.")?;
     }

@@ -13,7 +13,7 @@ use ignore::{WalkBuilder, WalkState};
 use crate::classify::{classify, is_always_loaded};
 use crate::git::GitInfo;
 use crate::model::{FileKind, FileRecord, KindSummary, Report, Tier, TierSummary, Totals};
-use crate::{drift, noise};
+use crate::{deps, drift, noise};
 
 /// Bytes inspected for a NUL byte to decide whether a file is binary.
 const BINARY_SNIFF_BYTES: usize = 8 * 1024;
@@ -96,7 +96,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
     }
 
     let git_summary = git.and_then(|g| g.summary);
-    noise::score(&mut scanned, git_summary.as_ref(), now);
+    let (dep_findings, import_edges) = deps::analyze(&scanned);
+    noise::score(&mut scanned, git_summary.as_ref(), now, &import_edges);
     let drift = drift::check(&scanned, &root, totals.always_loaded_tokens);
     let files: Vec<FileRecord> = scanned.into_iter().map(|s| s.record).collect();
 
@@ -112,6 +113,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
         by_kind: summarize_kinds(&files),
         files,
         drift,
+        deps: dep_findings,
     })
 }
 
