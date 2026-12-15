@@ -149,6 +149,7 @@ pub(crate) fn score(
     git: Option<&GitSummary>,
     now: i64,
     edges: &crate::deps::ImportEdges,
+    config: &crate::config::Config,
 ) {
     for f in files.iter_mut() {
         f.record.protected = rules::protection(&f.record.path, f.record.kind).map(str::to_string);
@@ -188,6 +189,12 @@ pub(crate) fn score(
 
         if let Some((rule, pattern)) = rules::naming(&rec.path, rec.kind) {
             hits.push((rule, format!("Matches noise naming pattern ({pattern})")));
+        }
+        if let Some(pattern) = config.noise_pattern(&rec.path) {
+            hits.push((
+                rules::NAME_CUSTOM,
+                format!("Matches configured noise pattern ({pattern})"),
+            ));
         }
 
         match &rec.git {

@@ -36,6 +36,7 @@ pub const ORPHAN_DOC: Rule = rule("noise.orphan.doc", Category::Orphan, 40);
 pub const ORPHAN_CODE: Rule = rule("noise.orphan.code", Category::Orphan, 30);
 pub const NAME_STRONG: Rule = rule("noise.name.strong", Category::Naming, 30);
 pub const NAME_WEAK: Rule = rule("noise.name.weak", Category::Naming, 20);
+pub const NAME_CUSTOM: Rule = rule("noise.name.custom", Category::Naming, 30);
 pub const UNTRACKED_ROOT: Rule = rule("noise.git.untracked_root", Category::Untracked, 20);
 pub const UNTRACKED: Rule = rule("noise.git.untracked", Category::Untracked, 10);
 pub const STALE_STRONG: Rule = rule("noise.stale.strong", Category::Staleness, 30);
@@ -55,6 +56,7 @@ pub const ALL_RULES: &[Rule] = &[
     ORPHAN_CODE,
     NAME_STRONG,
     NAME_WEAK,
+    NAME_CUSTOM,
     UNTRACKED_ROOT,
     UNTRACKED,
     STALE_STRONG,

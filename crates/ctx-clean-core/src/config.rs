@@ -15,11 +15,14 @@ pub struct Config {
     pub review_threshold: u8,
     pub safe_threshold: u8,
     pub protected_patterns: Vec<String>,
+    pub noise_patterns: Vec<String>,
     pub dependency_allowlist: Vec<String>,
     pub drift_allowlist: Vec<String>,
     pub agents: Option<Vec<AgentKind>>,
     #[serde(skip)]
     protection: Gitignore,
+    #[serde(skip)]
+    noise: Vec<(String, Gitignore)>,
 }
 
 impl Default for Config {
@@ -28,10 +31,12 @@ impl Default for Config {
             review_threshold: 40,
             safe_threshold: 70,
             protected_patterns: Vec::new(),
+            noise_patterns: Vec::new(),
             dependency_allowlist: Vec::new(),
             drift_allowlist: Vec::new(),
             agents: None,
             protection: Gitignore::empty(),
+            noise: Vec::new(),
         }
     }
 }
@@ -68,6 +73,22 @@ impl Config {
             })?;
         }
         config.protection = builder.build()?;
+        for pattern in &config.noise_patterns {
+            if pattern.trim().is_empty()
+                || pattern.starts_with(['!', '#'])
+                || pattern.contains(['\n', '\r'])
+            {
+                bail!(
+                    "{}: noise_patterns must be nonempty single-line additive patterns (no ! negation or # comments)",
+                    path.display()
+                );
+            }
+            let mut builder = GitignoreBuilder::new(root);
+            builder.add_line(None, pattern).with_context(|| {
+                format!("{}: invalid noise pattern {pattern:?}", path.display())
+            })?;
+            config.noise.push((pattern.clone(), builder.build()?));
+        }
         Ok(config)
     }
 
@@ -77,6 +98,15 @@ impl Config {
                 .protection
                 .matched_path_or_any_parents(path, false)
                 .is_ignore()
+    }
+
+    pub fn noise_pattern(&self, path: &str) -> Option<&str> {
+        self.noise.iter().find_map(|(pattern, matcher)| {
+            matcher
+                .matched_path_or_any_parents(path, false)
+                .is_ignore()
+                .then_some(pattern.as_str())
+        })
     }
 
     pub fn tier(&self, score: u8) -> Tier {

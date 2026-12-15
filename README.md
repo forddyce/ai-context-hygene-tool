@@ -214,6 +214,7 @@ Files are grouped into tiers by score (0–100):
 | `noise.orphan.code` | +30 | A code file that nothing imports or mentions (entrypoints like `main.*`, `index.*`, `*.config.*`, `scripts/` are excluded) |
 | `noise.name.strong` | +30 | `*_old.*`, `*_backup.*`, `*.bak`, `*.orig`, `*_copy.*`, `scratch*`, `temp_*`, `tmp_*`, `*_deprecated.*` |
 | `noise.name.weak` | +20 | Agent scratch docs (`plan*`, `notes*`, `session*`, `prompt*`, `handoff*`, `progress*`), `*_draft.*`, `*_v2`, `debug_*`, `test_*` outside test folders |
+| `noise.name.custom` | +30 | Matches a configured `noise_patterns` pattern (shares the naming category; never stacks with built-in naming rules) |
 | `noise.git.untracked_root` | +20 | Untracked file in the repo root or `docs/` |
 | `noise.git.untracked` | +10 | Untracked file elsewhere |
 | `noise.stale.strong` | +30 | Untouched for > 180 days and ≥ 50 commits since |
@@ -364,6 +365,7 @@ Place an optional `.ctxcleanrc.json` in the directory you scan. CLI, web, and TU
   "review_threshold": 40,
   "safe_threshold": 70,
   "protected_patterns": ["handwritten-notes/**"],
+  "noise_patterns": ["generated-notes/", "*_scratchpad.*"],
   "dependency_allowlist": ["runtime-plugin"],
   "drift_allowlist": [],
   "agents": ["cursor", "claude"]
@@ -372,6 +374,7 @@ Place an optional `.ctxcleanrc.json` in the directory you scan. CLI, web, and TU
 
 - Thresholds may only be raised: `40 <= review_threshold < safe_threshold <= 100`, with `safe_threshold >= 70`. Scores and scoring receipts remain unchanged.
 - `protected_patterns` uses additive gitignore-style patterns relative to the scan root (no `!` negation). Matching files stay in token reports but cannot be cleanup targets. Built-in protections remain in force. When any custom protection patterns exist, directory-wide actions are rejected to prevent moving protected descendants; select individual files instead. The config file itself is protected.
+- `noise_patterns` adds gitignore-style noise hints, relative to the scan root. Each matching file gets at most one `noise.name.custom` signal (+30), with the first matching pattern in its receipt. It shares the naming category with built-in naming rules, so overlapping patterns and built-in names do not stack; built-in rules win equal-point ties. The hint alone cannot reach Safe to Clean, and built-in/custom protections still take precedence. Patterns must be nonempty single lines, without `!` negation or `#` comments. Omit this field or use `[]` to retain the default behavior. This does not exclude files or automatically clean them.
 - `dependency_allowlist` suppresses dependency findings for exact package names. `drift_allowlist` suppresses exact drift rule IDs. Neither changes noise scores.
 - `agents` sets default ignore targets; omit it for auto-detection or use `[]` to disable default writers. Explicit CLI `--agent` choices take precedence. Supported names: `cursor`, `aider`, `jet_brains`, `gemini`, `claude`.
 

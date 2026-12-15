@@ -98,7 +98,13 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
 
     let git_summary = git.and_then(|g| g.summary);
     let (mut dep_findings, import_edges) = deps::analyze(&scanned);
-    noise::score(&mut scanned, git_summary.as_ref(), now, &import_edges);
+    noise::score(
+        &mut scanned,
+        git_summary.as_ref(),
+        now,
+        &import_edges,
+        &config,
+    );
     for file in &mut scanned {
         let rec = &mut file.record;
         if rec.protected.is_none() && config.protects(&rec.path) {
