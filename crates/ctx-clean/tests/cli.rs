@@ -72,6 +72,35 @@ fn scan_prints_summary() {
 }
 
 #[test]
+fn configured_tokenizer_is_used_and_identified_by_scan_and_check() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("CLAUDE.md"), "hello world").unwrap();
+    fs::write(
+        dir.path().join(".ctxcleanrc.json"),
+        r#"{"tokenizer":"cl100k_base"}"#,
+    )
+    .unwrap();
+    for command in ["scan", "check"] {
+        let out = ctx_clean().arg(command).arg(dir.path()).output().unwrap();
+        assert!(out.status.success());
+        assert!(
+            String::from_utf8(out.stdout)
+                .unwrap()
+                .contains("Token estimator: cl100k_base")
+        );
+        let out = ctx_clean()
+            .args([command, "--json"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(json["token_estimator"], "cl100k_base");
+        assert_eq!(json["totals"]["always_loaded_tokens"], 2);
+    }
+}
+
+#[test]
 fn scan_json_output() {
     let dir = sample_dir();
     let out = ctx_clean()

@@ -9,9 +9,18 @@ use serde::Deserialize;
 use crate::actions::AgentKind;
 use crate::model::Tier;
 
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tokenizer {
+    #[default]
+    Chars,
+    Cl100kBase,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub tokenizer: Tokenizer,
     pub review_threshold: u8,
     pub safe_threshold: u8,
     pub protected_patterns: Vec<String>,
@@ -28,6 +37,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            tokenizer: Tokenizer::default(),
             review_threshold: 40,
             safe_threshold: 70,
             protected_patterns: Vec::new(),

@@ -141,6 +141,112 @@ fn works_outside_git() {
 }
 
 #[test]
+fn tokenizer_is_opt_in_and_reloads_for_all_file_kinds() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "CLAUDE.md", b"hello world");
+    write(
+        dir.path(),
+        "data.csv",
+        "你好世界 🌍 <|endoftext|>".as_bytes(),
+    );
+    write(dir.path(), "package-lock.json", b"{}");
+    write(dir.path(), "empty.txt", b"");
+    write(dir.path(), "binary.dat", b"a\0b");
+    let fast = scan(dir.path(), &ScanOptions::default()).unwrap();
+    assert_eq!(fast.token_estimator, "chars/4");
+    assert_eq!(
+        fast.files
+            .iter()
+            .find(|f| f.path == "CLAUDE.md")
+            .unwrap()
+            .tokens,
+        3
+    );
+    write(
+        dir.path(),
+        ".ctxcleanrc.json",
+        br#"{"tokenizer":"cl100k_base"}"#,
+    );
+    let report = scan(dir.path(), &ScanOptions::default()).unwrap();
+    assert_eq!(report.token_estimator, "cl100k_base");
+    let bpe = tiktoken_rs::cl100k_base().unwrap();
+    for file in &report.files {
+        let text = fs::read_to_string(dir.path().join(&file.path)).unwrap();
+        assert_eq!(
+            file.tokens,
+            bpe.encode_ordinary(&text).len() as u64,
+            "{}",
+            file.path
+        );
+    }
+    assert_eq!(report.totals.always_loaded_tokens, 2);
+    assert_eq!(
+        report.totals.tokens,
+        report.files.iter().map(|f| f.tokens).sum::<u64>()
+    );
+    assert_eq!(report.totals.skipped_binary, 1);
+    assert_eq!(
+        report.by_kind.iter().map(|k| k.tokens).sum::<u64>(),
+        report.totals.tokens
+    );
+    write(dir.path(), ".ctxcleanrc.json", br#"{"tokenizer":"chars"}"#);
+    let fast = scan(dir.path(), &ScanOptions::default()).unwrap();
+    assert_eq!(fast.token_estimator, "chars/4");
+    write(
+        dir.path(),
+        ".ctxcleanrc.json",
+        br#"{"tokenizer":"unknown"}"#,
+    );
+    assert!(scan(dir.path(), &ScanOptions::default()).is_err());
+}
+
+#[test]
+fn duplicate_instruction_savings_use_selected_tokenizer() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "always preserve existing repository conventions\nnever upload repository contents to remote services\nkeep cleanup actions explicit and reversible";
+    write(dir.path(), "CLAUDE.md", text.as_bytes());
+    write(dir.path(), "AGENTS.md", text.as_bytes());
+    write(
+        dir.path(),
+        ".ctxcleanrc.json",
+        br#"{"tokenizer":"cl100k_base"}"#,
+    );
+    let report = scan(dir.path(), &ScanOptions::default()).unwrap();
+    let bpe = tiktoken_rs::cl100k_base().unwrap();
+    let expected: usize = text
+        .lines()
+        .map(|line| bpe.encode_ordinary(line).len())
+        .sum();
+    let finding = report
+        .drift
+        .iter()
+        .find(|d| d.rule == "drift.duplicate_instructions")
+        .unwrap();
+    assert!(
+        finding.message.contains(&format!("~{expected} tokens")),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
+fn tokenizer_labels_large_file_byte_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        ".ctxcleanrc.json",
+        br#"{"tokenizer":"cl100k_base"}"#,
+    );
+    let bytes = 10 * 1024 * 1024 + 1;
+    write(dir.path(), "large.txt", &vec![b'x'; bytes]);
+    let report = scan(dir.path(), &ScanOptions::default()).unwrap();
+    let large = report.files.iter().find(|f| f.path == "large.txt").unwrap();
+    assert_eq!(large.tokens, (bytes as u64).div_ceil(4));
+    assert!(report.token_estimator.contains("cl100k_base"));
+    assert!(report.token_estimator.contains("bytes/4"));
+}
+
+#[test]
 fn report_serializes_to_json() {
     let dir = fixture();
     let report = scan(dir.path(), &ScanOptions::default()).unwrap();

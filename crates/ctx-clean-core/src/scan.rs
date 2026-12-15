@@ -42,6 +42,13 @@ pub(crate) struct Scanned {
     pub hash: Option<u64>,
 }
 
+fn count_tokens(text: &str, tokenizer: Option<&tiktoken_rs::CoreBPE>) -> u64 {
+    tokenizer.map_or_else(
+        || estimate_tokens(text),
+        |bpe| bpe.count_ordinary(text) as u64,
+    )
+}
+
 enum Entry {
     File(Box<Scanned>),
     Binary,
@@ -65,9 +72,16 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
     }
 
     let config = crate::config::Config::load(&root)?;
+    let tokenizer = match config.tokenizer {
+        crate::config::Tokenizer::Chars => None,
+        crate::config::Tokenizer::Cl100kBase => Some(
+            tiktoken_rs::cl100k_base()
+                .context("cannot initialize bundled cl100k_base tokenizer")?,
+        ),
+    };
     let now = unix_now();
     let git = GitInfo::collect(&root);
-    let entries = walk(&root, opts);
+    let entries = walk(&root, opts, tokenizer.as_ref());
 
     let mut totals = Totals::default();
     let mut scanned = Vec::new();
@@ -119,16 +133,26 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
         rec.tier = config.tier(rec.score);
     }
     dep_findings.retain(|d| !config.dependency_allowlist.contains(&d.package));
-    let mut drift = drift::check(&scanned, &root, totals.always_loaded_tokens);
+    let mut drift = drift::check(&scanned, &root, totals.always_loaded_tokens, &|text| {
+        count_tokens(text, tokenizer.as_ref())
+    });
     drift.retain(|d| !config.drift_allowlist.contains(&d.rule));
     let files: Vec<FileRecord> = scanned.into_iter().map(|s| s.record).collect();
+    let mut token_estimator = if tokenizer.is_some() {
+        "cl100k_base".to_string()
+    } else {
+        format!("chars/{CHARS_PER_TOKEN}")
+    };
+    if files.iter().any(|f| f.bytes > MAX_DECODE_BYTES) {
+        token_estimator.push_str(" (files > 10 MiB: bytes/4)");
+    }
 
     Ok(Report {
         schema_version: crate::SCHEMA_VERSION,
         tool_version: crate::VERSION.to_string(),
         root: root.display().to_string(),
         generated_at: now,
-        token_estimator: format!("chars/{CHARS_PER_TOKEN}"),
+        token_estimator,
         git: git_summary,
         totals,
         tiers: summarize_tiers(&files),
@@ -157,7 +181,7 @@ fn summarize_tiers(files: &[FileRecord]) -> TierSummary {
     t
 }
 
-fn walk(root: &Path, opts: &ScanOptions) -> Vec<Entry> {
+fn walk(root: &Path, opts: &ScanOptions, tokenizer: Option<&tiktoken_rs::CoreBPE>) -> Vec<Entry> {
     let mut builder = WalkBuilder::new(root);
     builder.hidden(false).require_git(false).filter_entry(|e| {
         !matches!(
@@ -182,7 +206,7 @@ fn walk(root: &Path, opts: &ScanOptions) -> Vec<Entry> {
             if let Ok(dent) = result
                 && dent.file_type().is_some_and(|t| t.is_file())
             {
-                let _ = tx.send(read_entry(&root, dent.path()));
+                let _ = tx.send(read_entry(&root, dent.path(), tokenizer));
             }
             WalkState::Continue
         })
@@ -200,7 +224,7 @@ fn relative_path(root: &Path, path: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn read_entry(root: &Path, path: &Path) -> Entry {
+fn read_entry(root: &Path, path: &Path, tokenizer: Option<&tiktoken_rs::CoreBPE>) -> Entry {
     let Some(rel) = relative_path(root, path) else {
         return Entry::Unreadable;
     };
@@ -239,7 +263,8 @@ fn read_entry(root: &Path, path: &Path) -> Entry {
         let mut hasher = DefaultHasher::new();
         buf.hash(&mut hasher);
         let text = String::from_utf8_lossy(&buf).into_owned();
-        (estimate_tokens(&text), text, Some(hasher.finish()))
+        let tokens = count_tokens(&text, tokenizer);
+        (tokens, text, Some(hasher.finish()))
     };
 
     let kind = classify(&rel);

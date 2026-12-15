@@ -10,7 +10,7 @@ use crate::classify::is_known_extension;
 use crate::fmt::thousands;
 use crate::model::{DriftFinding, FileKind};
 use crate::rules;
-use crate::scan::{Scanned, estimate_tokens};
+use crate::scan::Scanned;
 
 fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
@@ -654,7 +654,11 @@ fn normalized_lines(content: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn duplicate_instructions(files: &[&Scanned], out: &mut Vec<DriftFinding>) {
+fn duplicate_instructions(
+    files: &[&Scanned],
+    out: &mut Vec<DriftFinding>,
+    estimate_tokens: &impl Fn(&str) -> u64,
+) {
     let sets: Vec<(&str, BTreeSet<String>)> = files
         .iter()
         .filter_map(|f| {
@@ -710,6 +714,7 @@ pub(crate) fn check(
     files: &[Scanned],
     root: &Path,
     always_loaded_tokens: u64,
+    estimate_tokens: &impl Fn(&str) -> u64,
 ) -> Vec<DriftFinding> {
     let ctx = Ctx {
         root,
@@ -760,7 +765,7 @@ pub(crate) fn check(
         .copied()
         .filter(|f| !f.record.path.starts_with(".claude/") && !f.record.path.starts_with(".devin/"))
         .collect();
-    duplicate_instructions(&comparable, &mut out);
+    duplicate_instructions(&comparable, &mut out, estimate_tokens);
 
     if always_loaded_tokens > rules::ALWAYS_LOADED_BUDGET
         && let Some(largest) = files

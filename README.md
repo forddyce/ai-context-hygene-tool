@@ -160,6 +160,7 @@ Example (shortened):
 
 ```text
 ctx-clean scan · /home/me/projects/stock
+Token estimator: chars/4
 
   Total          115 files     ~3,058,993 tokens  (11.7 MB)
   Always-loaded  1 file        ~466 tokens  (paid on every agent session)
@@ -179,7 +180,9 @@ Always-loaded files
           ~466  AGENTS.md
 ```
 
-Tokens are estimated as `characters / 4`. *Always-loaded* files are agent instruction files loaded at the start of every session: root `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, and Cursor/Windsurf rules marked always-apply.
+Tokens default to the fast `characters / 4` estimate (rounded up). Set `"tokenizer": "cl100k_base"` in `.ctxcleanrc.json` for local BPE counts using the bundled `tiktoken-rs` vocabulary. No model download, credentials, or network request is needed. This mode is slower, treats special-token-looking text as ordinary repository text, and counts against this specific vocabulary—not necessarily your agent's model tokenizer or full prompt overhead. Invalid UTF-8 is decoded with replacement characters, as in the default mode. Files larger than 10 MiB retain the bounded-read `bytes / 4` estimate; when present, this fallback is named in the report's `token_estimator` field and the CLI summary. Both modes feed the same CLI/web/TUI totals, scoring thresholds, and always-loaded budget checks.
+
+*Always-loaded* files are agent instruction files loaded at the start of every session: root `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, and Cursor/Windsurf rules marked always-apply.
 
 ### `ctx-clean check [PATH]`
 
@@ -362,6 +365,7 @@ Place an optional `.ctxcleanrc.json` in the directory you scan. CLI, web, and TU
 
 ```json
 {
+  "tokenizer": "chars",
   "review_threshold": 40,
   "safe_threshold": 70,
   "protected_patterns": ["handwritten-notes/**"],
@@ -372,6 +376,7 @@ Place an optional `.ctxcleanrc.json` in the directory you scan. CLI, web, and TU
 }
 ```
 
+- `tokenizer` accepts `"chars"` (default, no BPE initialization) or `"cl100k_base"` (opt-in local BPE counts). Rescan after changing it. The vocabulary ships in the binary; no extra runtime or download is required.
 - Thresholds may only be raised: `40 <= review_threshold < safe_threshold <= 100`, with `safe_threshold >= 70`. Scores and scoring receipts remain unchanged.
 - `protected_patterns` uses additive gitignore-style patterns relative to the scan root (no `!` negation). Matching files stay in token reports but cannot be cleanup targets. Built-in protections remain in force. When any custom protection patterns exist, directory-wide actions are rejected to prevent moving protected descendants; select individual files instead. The config file itself is protected.
 - `noise_patterns` adds gitignore-style noise hints, relative to the scan root. Each matching file gets at most one `noise.name.custom` signal (+30), with the first matching pattern in its receipt. It shares the naming category with built-in naming rules, so overlapping patterns and built-in names do not stack; built-in rules win equal-point ties. The hint alone cannot reach Safe to Clean, and built-in/custom protections still take precedence. Patterns must be nonempty single lines, without `!` negation or `#` comments. Omit this field or use `[]` to retain the default behavior. This does not exclude files or automatically clean them.

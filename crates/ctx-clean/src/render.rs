@@ -48,6 +48,7 @@ fn approx(n: u64) -> String {
 pub fn scan_summary(out: &mut impl Write, r: &Report, top: usize) -> io::Result<()> {
     let t = &r.totals;
     writeln!(out, "ctx-clean scan · {}", r.root)?;
+    writeln!(out, "Token estimator: {}", r.token_estimator)?;
     writeln!(out)?;
     writeln!(
         out,
@@ -182,6 +183,7 @@ pub fn receipt(out: &mut impl Write, f: &FileRecord) -> io::Result<()> {
 pub fn check_summary(out: &mut impl Write, r: &Report) -> io::Result<()> {
     let t = &r.tiers;
     writeln!(out, "ctx-clean check · {}", r.root)?;
+    writeln!(out, "Token estimator: {}", r.token_estimator)?;
     writeln!(out)?;
     writeln!(
         out,
