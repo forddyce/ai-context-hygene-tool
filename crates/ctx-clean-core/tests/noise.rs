@@ -246,6 +246,7 @@ fn ignore_files_do_not_count_as_references() {
     write(root, "src/main.py", "print('hi')\n");
     write(root, "scratch_backup.py", "print('x')\n");
     write(root, ".cursorignore", "scratch_backup.py\n");
+    write(root, ".codeiumignore", "scratch_backup.py\n");
     write(
         root,
         ".claude/settings.local.json",
@@ -253,6 +254,7 @@ fn ignore_files_do_not_count_as_references() {
     );
     let r = scan(root, &ScanOptions::default()).unwrap();
     let f = file(&r, "scratch_backup.py");
+    assert!(file(&r, ".codeiumignore").protected.is_some());
     assert!(
         rules(f).contains(&"noise.orphan.code"),
         "ignore-file mentions must not count as references: {:?}",

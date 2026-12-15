@@ -49,15 +49,17 @@ pub enum AgentKind {
     JetBrains,
     Gemini,
     Claude,
+    Windsurf,
 }
 
 impl AgentKind {
-    pub const ALL: [AgentKind; 5] = [
+    pub const ALL: [AgentKind; 6] = [
         AgentKind::Cursor,
         AgentKind::Aider,
         AgentKind::JetBrains,
         AgentKind::Gemini,
         AgentKind::Claude,
+        AgentKind::Windsurf,
     ];
 
     /// gitignore-syntax file this agent reads, if it uses one.
@@ -68,6 +70,7 @@ impl AgentKind {
             AgentKind::JetBrains => Some(".aiignore"),
             AgentKind::Gemini => Some(".geminiignore"),
             AgentKind::Claude => None,
+            AgentKind::Windsurf => Some(".codeiumignore"),
         }
     }
 
@@ -78,6 +81,7 @@ impl AgentKind {
             AgentKind::JetBrains => "JetBrains AI",
             AgentKind::Gemini => "Gemini CLI",
             AgentKind::Claude => "Claude Code",
+            AgentKind::Windsurf => "Windsurf",
         }
     }
 }
@@ -267,6 +271,9 @@ pub fn detect_agents(root: &Path) -> Vec<AgentKind> {
     }
     if has(".claude") || has("CLAUDE.md") || has("CLAUDE.local.md") {
         agents.push(AgentKind::Claude);
+    }
+    if has(".windsurf") || has(".windsurfrules") || has(".codeiumignore") {
+        agents.push(AgentKind::Windsurf);
     }
     agents
 }

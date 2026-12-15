@@ -115,6 +115,93 @@ fn claude_corrupt_settings_not_clobbered() {
 }
 
 #[test]
+fn windsurf_markers_are_detected_without_inferring_codex_support() {
+    for marker in [".windsurf", ".windsurfrules", ".codeiumignore"] {
+        let dir = repo();
+        if marker == ".windsurf" {
+            fs::create_dir(dir.path().join(marker)).unwrap();
+        } else {
+            fs::write(dir.path().join(marker), "").unwrap();
+        }
+        assert_eq!(
+            serde_json::to_value(detect_agents(dir.path())).unwrap(),
+            serde_json::json!(["windsurf"])
+        );
+        let preview =
+            actions::run_action(dir.path(), &req(ActionKind::Ignore, &["noise.md"], true)).unwrap();
+        assert_eq!(preview.changes.len(), 1);
+        assert_eq!(preview.changes[0].file, ".codeiumignore");
+    }
+    let dir = repo();
+    fs::create_dir(dir.path().join(".codex")).unwrap();
+    fs::write(dir.path().join("AGENTS.md"), "instructions").unwrap();
+    assert!(detect_agents(dir.path()).is_empty());
+}
+
+#[test]
+fn windsurf_ignore_preview_apply_dedup_and_restore() {
+    let dir = repo();
+    fs::write(dir.path().join(".codeiumignore"), "*.log\nnoise.md\n").unwrap();
+    let mut request = req(ActionKind::Ignore, &["noise.md", "docs"], true);
+    request.agents = Some(vec![
+        serde_json::from_value(serde_json::json!("windsurf")).unwrap(),
+    ]);
+    let preview = actions::run_action(dir.path(), &request).unwrap();
+    assert_eq!(preview.changes.len(), 1);
+    assert_eq!(preview.changes[0].file, ".codeiumignore");
+    assert!(!dir.path().join(".ctx-clean").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".codeiumignore")).unwrap(),
+        "*.log\nnoise.md\n"
+    );
+    request.dry_run = false;
+    let applied = actions::run_action(dir.path(), &request).unwrap();
+    assert!(
+        fs::read_to_string(dir.path().join(".codeiumignore"))
+            .unwrap()
+            .contains("docs/")
+    );
+    assert!(
+        actions::run_action(dir.path(), &request)
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+    let manifest = actions::manifest(dir.path()).unwrap();
+    assert_eq!(
+        serde_json::to_value(manifest.entries[0].items[0].agent).unwrap(),
+        "windsurf"
+    );
+    actions::restore(dir.path(), applied.entry_id.as_deref()).unwrap();
+    let text = fs::read_to_string(dir.path().join(".codeiumignore")).unwrap();
+    assert!(text.contains("*.log\nnoise.md\n"));
+    assert!(!text.contains("docs/"));
+    assert!(!dir.path().join(".windsurfignore").exists());
+    assert!(!dir.path().join(".codexignore").exists());
+}
+
+#[test]
+fn configured_windsurf_target_creates_a_restorable_ignore_file() {
+    let dir = repo();
+    fs::write(
+        dir.path().join(".ctxcleanrc.json"),
+        r#"{"agents":["windsurf"]}"#,
+    )
+    .unwrap();
+    let outcome =
+        actions::run_action(dir.path(), &req(ActionKind::Ignore, &["noise.md"], false)).unwrap();
+    assert!(
+        fs::read_to_string(dir.path().join(".codeiumignore"))
+            .unwrap()
+            .contains("noise.md")
+    );
+    assert!(dir.path().join("noise.md").exists());
+    actions::restore(dir.path(), outcome.entry_id.as_deref()).unwrap();
+    assert!(!dir.path().join(".codeiumignore").exists());
+    assert!(dir.path().join("noise.md").exists());
+}
+
+#[test]
 fn ignore_no_agents_warns() {
     let dir = repo();
     let out =

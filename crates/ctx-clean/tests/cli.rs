@@ -239,6 +239,63 @@ fn ignore_dry_run_and_apply() {
 }
 
 #[test]
+fn windsurf_and_all_agent_choices_write_codeiumignore() {
+    for agent in ["windsurf", "all"] {
+        let dir = sample_dir();
+        let dry = ctx_clean()
+            .args(["ignore", "main.py", "--agent", agent, "--dry-run", "--root"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            dry.status.success(),
+            "{}",
+            String::from_utf8_lossy(&dry.stderr)
+        );
+        assert!(
+            String::from_utf8(dry.stdout)
+                .unwrap()
+                .contains(".codeiumignore")
+        );
+        assert!(!dir.path().join(".codeiumignore").exists());
+        let out = ctx_clean()
+            .args(["ignore", "main.py", "--agent", agent, "--yes", "--root"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(
+            fs::read_to_string(dir.path().join(".codeiumignore"))
+                .unwrap()
+                .contains("main.py")
+        );
+        let out = ctx_clean()
+            .args(["restore", "--root"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(!dir.path().join(".codeiumignore").exists());
+        assert!(dir.path().join("main.py").exists());
+        assert!(!dir.path().join(".codexignore").exists());
+    }
+}
+
+#[test]
+fn unsupported_codex_writer_is_rejected_without_writes() {
+    let dir = sample_dir();
+    let out = ctx_clean()
+        .args(["ignore", "main.py", "--agent", "codex", "--yes", "--root"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.path().join(".codex").exists());
+    assert!(!dir.path().join(".codexignore").exists());
+    assert!(!dir.path().join(".ctx-clean").exists());
+}
+
+#[test]
 fn archive_and_restore() {
     let dir = sample_dir();
     let root = dir.path().to_path_buf();

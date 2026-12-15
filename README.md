@@ -297,6 +297,7 @@ The cleanup actions, ordered from mildest to strongest. All support `--dry-run` 
 ```text
 ctx-clean ignore plan.md scratch.py        # dry-run first: shows what would change
 ctx-clean ignore notes.md --agent cursor,claude --claude-target local
+ctx-clean ignore notes.md --agent windsurf --dry-run
 ctx-clean archive docs/old-plan.md
 ctx-clean trash dump.csv
 ctx-clean restore --list                   # action history
@@ -306,7 +307,7 @@ ctx-clean restore                          # undo everything not yet undone
 
 | Action | What it does |
 |---|---|
-| `ignore` | Adds each path to every *detected* agent's exclusion mechanism. Files stay on disk — the agent just stops reading them as context. |
+| `ignore` | Adds each path to every *detected* agent's supported exclusion mechanism. Files stay on disk; the effect depends on the agent/tool (indexing exclusions are not access controls). |
 | `archive` | Moves files into `.ctx-archive/` (auto-added to `.gitignore`). |
 | `trash` | Moves files to the OS trash (never a hard delete). |
 
@@ -319,6 +320,11 @@ ctx-clean restore                          # undo everything not yet undone
 | JetBrains AI | `.aiignore` |
 | Gemini CLI | `.geminiignore` |
 | Claude Code | `permissions.deny` `Read(...)` rules — Claude has **no** `.claudeignore`. `--claude-target local` (default) writes the personal `.claude/settings.local.json`; `shared` writes `.claude/settings.json`. |
+| Windsurf | `.codeiumignore` (gitignore syntax); detected from `.windsurf/`, `.windsurfrules`, or an existing `.codeiumignore`. Select explicitly with `--agent windsurf`. |
+
+**Verified scope (2026-12-15):** [Windsurf Cascade's documentation](https://docs.devin.ai/windsurf/plugins/cascade/cascade-overview) documents `.codeiumignore`. [Current Devin Desktop documentation](https://docs.devin.ai/desktop/context-awareness/devin-ignore) also recognizes this legacy filename for indexing, Tab, and DeepWiki, but explicitly says it does **not** block Devin Local's file tools. `ctx-clean` does not create `.windsurfignore`. `--agent all` includes Windsurf.
+
+**Codex:** no dedicated context-ignore writer was verified in the official configuration documentation, so `--agent codex` is intentionally unsupported. Codex's [filesystem-deny profiles](https://learn.chatgpt.com/docs/config-file/config-sample.md) are sandbox policy, not an equivalent ignore file; `ctx-clean` does not modify them or invent `.codexignore` rules. Scanning, checking, archive, and trash still work on repositories using Codex.
 
 Restore removes exactly the lines/rules each action added, moves archives back, and restores trash entries via the OS trash on Linux and Windows (on macOS, restore from Trash manually). `.ctx-clean/` and `.ctx-archive/` are never scanned.
 
@@ -353,7 +359,7 @@ Selections persist between views. Ignore uses auto-detected agents; choose speci
 - **Local web UI embedded in the binary (Svelte 5 + Vite, served by `axum`).** A browser gives the best bird's-eye view (e.g. a token treemap, laid out with `d3-hierarchy`). The built UI (~30 KB gzipped JS) is embedded with `rust-embed`, so it's still a single download. Svelte was chosen for its small bundle size. The UI is dark-only to keep it simple.
 - **A terminal UI as well (ratatui),** for SSH and headless machines where a browser isn't available.
 - **Local-only server with real safeguards.** Because the UI can move files, the server binds to `127.0.0.1` only, requires a random per-session token, checks `Host`/`Origin` headers, and sends a strict Content Security Policy. Session cookies are named per port, so two `ctx-clean ui` sessions don't log each other out.
-- **Per-agent ignore writers.** There is no universal "AI ignore" file. Cursor, Aider, JetBrains AI, and Gemini CLI use their own ignore files, and Claude Code has **no** `.claudeignore`: it uses `permissions.deny` `Read(...)` rules in `.claude/settings.json`. `ctx-clean` writes the right format for each agent it detects (for Claude, it asks and defaults to the personal `.claude/settings.local.json`).
+- **Per-agent ignore writers.** There is no universal "AI ignore" file. Cursor, Aider, JetBrains AI, Gemini CLI, and Windsurf use their own ignore files, and Claude Code has **no** `.claudeignore`: it uses `permissions.deny` `Read(...)` rules in `.claude/settings.json`. `ctx-clean` writes the right format for each agent it detects (for Claude, it asks and defaults to the personal `.claude/settings.local.json`).
 - **Deterministic scoring with conservative weights.** No single signal can mark a file "Safe to Clean"; it always takes at least two independent signals. Every rule has a stable ID shown in the receipt, and all weights live in one table (`crates/ctx-clean-core/src/rules.rs`).
 - **Language-agnostic reference search.** Instead of a parser per language, one Aho–Corasick pass looks for each file's name and common import spellings (`./stem`, `dir/stem`, `dir.stem`, `mod stem`, `import stem`). It's fast, works for any language, and errs on the side of "referenced" (safe direction).
 - **Manual rescan.** No file watcher: simpler and predictable. The UI rescans after each action.
@@ -381,7 +387,7 @@ Place an optional `.ctxcleanrc.json` in the directory you scan. CLI, web, and TU
 - `protected_patterns` uses additive gitignore-style patterns relative to the scan root (no `!` negation). Matching files stay in token reports but cannot be cleanup targets. Built-in protections remain in force. When any custom protection patterns exist, directory-wide actions are rejected to prevent moving protected descendants; select individual files instead. The config file itself is protected.
 - `noise_patterns` adds gitignore-style noise hints, relative to the scan root. Each matching file gets at most one `noise.name.custom` signal (+30), with the first matching pattern in its receipt. It shares the naming category with built-in naming rules, so overlapping patterns and built-in names do not stack; built-in rules win equal-point ties. The hint alone cannot reach Safe to Clean, and built-in/custom protections still take precedence. Patterns must be nonempty single lines, without `!` negation or `#` comments. Omit this field or use `[]` to retain the default behavior. This does not exclude files or automatically clean them.
 - `dependency_allowlist` suppresses dependency findings for exact package names. `drift_allowlist` suppresses exact drift rule IDs. Neither changes noise scores.
-- `agents` sets default ignore targets; omit it for auto-detection or use `[]` to disable default writers. Explicit CLI `--agent` choices take precedence. Supported names: `cursor`, `aider`, `jet_brains`, `gemini`, `claude`.
+- `agents` sets default ignore targets; omit it for auto-detection or use `[]` to disable default writers. Explicit CLI `--agent` choices take precedence. Supported names: `cursor`, `aider`, `jet_brains`, `gemini`, `claude`, `windsurf`.
 
 ## Limitations
 

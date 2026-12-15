@@ -44,6 +44,7 @@ enum AgentArg {
     Gemini,
     /// permissions.deny Read(...) rules in .claude/settings*.json
     Claude,
+    Windsurf,
     /// Write for every known agent.
     All,
 }
@@ -64,6 +65,7 @@ impl AgentArg {
                     AgentArg::Jetbrains => AgentKind::JetBrains,
                     AgentArg::Gemini => AgentKind::Gemini,
                     AgentArg::Claude => AgentKind::Claude,
+                    AgentArg::Windsurf => AgentKind::Windsurf,
                     AgentArg::All => unreachable!(),
                 })
                 .collect(),

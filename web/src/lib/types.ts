@@ -106,7 +106,7 @@ export interface FilePreview {
 // Action types mirror crates/ctx-clean-core/src/actions.rs.
 
 export type ActionKind = 'ignore' | 'archive' | 'trash'
-export type AgentKind = 'cursor' | 'aider' | 'jetbrains' | 'gemini' | 'claude'
+export type AgentKind = 'cursor' | 'aider' | 'jet_brains' | 'gemini' | 'claude' | 'windsurf'
 export type ClaudeTarget = 'local' | 'shared'
 
 export interface PlannedChange {
