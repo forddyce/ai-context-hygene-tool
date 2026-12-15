@@ -9,3 +9,4 @@ ai_context_hygiene_tool_project_foundation.md
 # Local tool state
 .ctx-clean/
 .ctx-archive/
+/AGENT_HANDOFF.md

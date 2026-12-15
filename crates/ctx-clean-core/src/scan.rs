@@ -64,6 +64,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
         bail!("{} is not a directory", root.display());
     }
 
+    let config = crate::config::Config::load(&root)?;
     let now = unix_now();
     let git = GitInfo::collect(&root);
     let entries = walk(&root, opts);
@@ -96,9 +97,24 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<Report> {
     }
 
     let git_summary = git.and_then(|g| g.summary);
-    let (dep_findings, import_edges) = deps::analyze(&scanned);
+    let (mut dep_findings, import_edges) = deps::analyze(&scanned);
     noise::score(&mut scanned, git_summary.as_ref(), now, &import_edges);
-    let drift = drift::check(&scanned, &root, totals.always_loaded_tokens);
+    for file in &mut scanned {
+        let rec = &mut file.record;
+        if rec.protected.is_none() && config.protects(&rec.path) {
+            rec.protected = Some("Protected by repository configuration".into());
+            rec.score = 0;
+            rec.receipt = vec![crate::model::ReceiptLine {
+                rule: "veto".into(),
+                points: 0,
+                reason: "Protected by repository configuration".into(),
+            }];
+        }
+        rec.tier = config.tier(rec.score);
+    }
+    dep_findings.retain(|d| !config.dependency_allowlist.contains(&d.package));
+    let mut drift = drift::check(&scanned, &root, totals.always_loaded_tokens);
+    drift.retain(|d| !config.drift_allowlist.contains(&d.rule));
     let files: Vec<FileRecord> = scanned.into_iter().map(|s| s.record).collect();
 
     Ok(Report {

@@ -5,6 +5,7 @@
 
 pub mod actions;
 pub mod classify;
+pub mod config;
 mod deps;
 mod drift;
 pub mod fmt;

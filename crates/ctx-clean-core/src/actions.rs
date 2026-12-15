@@ -600,9 +600,16 @@ pub fn run_action(root: &Path, req: &ActionRequest) -> Result<ActionOutcome> {
     if req.paths.is_empty() {
         bail!("no paths given");
     }
+    let config = crate::config::Config::load(&root)?;
     let mut paths = Vec::new();
     for raw in &req.paths {
         let rel = check_rel_path(&root, raw)?;
+        if config.protects(&rel)
+            || config.protects(&format!("{rel}/"))
+            || (root.join(&rel).is_dir() && !config.protected_patterns.is_empty())
+        {
+            bail!("{rel}: protected by repository configuration");
+        }
         if !paths.contains(&rel) {
             paths.push(rel);
         }
@@ -624,7 +631,10 @@ pub fn run_action(root: &Path, req: &ActionRequest) -> Result<ActionOutcome> {
         ActionKind::Ignore => {
             let agents = match &req.agents {
                 Some(a) => a.clone(),
-                None => detect_agents(&root),
+                None => config
+                    .agents
+                    .clone()
+                    .unwrap_or_else(|| detect_agents(&root)),
             };
             if agents.is_empty() {
                 outcome.warnings.push(

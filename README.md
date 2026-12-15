@@ -355,6 +355,26 @@ Selections persist between views. Ignore uses auto-detected agents; choose speci
 - **Manual rescan.** No file watcher: simpler and predictable. The UI rescans after each action.
 - **Dual MIT / Apache-2.0 license,** the Rust ecosystem convention.
 
+## Repository configuration
+
+Place an optional `.ctxcleanrc.json` in the directory you scan. CLI, web, and TUI share this configuration; rescanning reloads it. Invalid JSON, unknown fields, and invalid thresholds stop the operation rather than silently falling back.
+
+```json
+{
+  "review_threshold": 40,
+  "safe_threshold": 70,
+  "protected_patterns": ["handwritten-notes/**"],
+  "dependency_allowlist": ["runtime-plugin"],
+  "drift_allowlist": [],
+  "agents": ["cursor", "claude"]
+}
+```
+
+- Thresholds may only be raised: `40 <= review_threshold < safe_threshold <= 100`, with `safe_threshold >= 70`. Scores and scoring receipts remain unchanged.
+- `protected_patterns` uses additive gitignore-style patterns relative to the scan root (no `!` negation). Matching files stay in token reports but cannot be cleanup targets. Built-in protections remain in force. When any custom protection patterns exist, directory-wide actions are rejected to prevent moving protected descendants; select individual files instead. The config file itself is protected.
+- `dependency_allowlist` suppresses dependency findings for exact package names. `drift_allowlist` suppresses exact drift rule IDs. Neither changes noise scores.
+- `agents` sets default ignore targets; omit it for auto-detection or use `[]` to disable default writers. Explicit CLI `--agent` choices take precedence. Supported names: `cursor`, `aider`, `jet_brains`, `gemini`, `claude`.
+
 ## Limitations
 
 - Agent ignore files and deny rules are **context-hygiene tools, not security boundaries**: agents can still read files through shell commands.
